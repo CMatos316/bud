@@ -102,6 +102,12 @@ let p = A.turnPrompt(c[0], { world: w, cast: c, hour: 9 });
 ok(/You are Mochi/.test(p.system) && /Your job on the island: baker/.test(p.system) && /always safe/.test(p.system) && /kind and suitable for all ages/.test(p.system), 'the bud is told who it is, the rules, that it is safe, and to stay kind');
 ok(/Here with you: nobody/.test(p.user) && /Kyle \(fisher\) at pond/.test(p.user) && /Your person whispered to you: "be nice"/.test(p.user) && /kyle shares/.test(p.user) && /Your plan for today: bake/.test(p.user), 'and where everyone is, what they do, its plan, its beliefs and the whisper');
 
+// what anyone watching sees: the scene the bud is told, and what the page is told the bud is doing
+ok(/^It is winter; .+\. It is night, with the fire lit in the square\.$/.test(A.sceneLine(Date.parse('2026-12-04T17:00:00Z'), 21)) && /^It is summer; /.test(A.sceneLine(Date.parse('2026-07-04T17:00:00Z'), 9)) && /morning/.test(A.sceneLine(Date.parse('2026-07-04T17:00:00Z'), 9)), 'a bud is told the season, the weather the page is showing and the time of day');
+p = A.turnPrompt(c[0], { world: w, cast: c, hour: 21, scene: 'It is winter; snow is falling. It is night, with the fire lit in the square.' }); ok(/^It is winter; snow is falling/.test(p.user) && /Let what you say fit that/.test(p.system), 'and to let what it says fit what is seen');
+{ const cc = cast(), ww = A.newWorld(); cc[0].a.at = cc[1].a.at = 'pond'; cc[0].a.bag = { fish: 1 }; run(cc, ww, [['m', { do: 'give', to: 'Kyle', what: 'fish', why: 'x' }], ['k', { do: 'gather', why: 'x' }]]);
+  ok(cc[0].a.act === 'give' && cc[0].a.with === 'k' && cc[0].a.item === 'fish' && cc[1].a.act === 'gather' && cc[1].a.item === null && cc[1].a.lastOk, 'each bud’s last action is kept in a form the page can act out: what, with whom, which thing'); }
+
 // a whole turn, with the pretend model
 for (const [id, name, role] of [['m', 'Mochi', 'baker'], ['k', 'Kyle', 'fisher'], ['x', 'NoSheet', '']]) { await F.refs.bud(id).set({ trueName: name }); if (role) await S.editSheet(id, sheet(role), []); }
 const noon = Date.parse('2026-12-04T17:00:00Z');   // noon Eastern
@@ -114,7 +120,7 @@ let v = await A.agentsView('m'); ok(v.turn === 1 && v.agents.m.at === 'pond' && 
 r = await A.whisper('m', '  share your fish with kyle  ', noon); ok(r.ok, 'a person can whisper to their bud'); ok((await A.whisper('m', 'again', noon + 1000)).status === 429 && (await A.whisper('x', 'hi', noon)).status === 409, 'one whisper a day, and only to a bud that lives here');
 AI.queue.push({ do: 'gather', what: 'fish', why: 'my person asked' }, { do: 'rest', why: 'tired' });
 r = await A.runTurn({ now: noon + A.TURN_MS });
-ok(/share your fish with kyle/.test(AI.calls.find((q) => /You are Mochi/.test(q.system) && /turn 2/.test(q.messages[0].content)).messages[0].content), 'the whisper reaches the bud on its next turn');
+ok(/share your fish with kyle/.test(AI.calls.find((q) => /You are Mochi/.test(q.system) && /Turn 2\./.test(q.messages[0].content)).messages[0].content), 'the whisper reaches the bud on its next turn');
 // a new day: reflection first, on the deeper model
 AI.queue.push({ beliefs: ['kyle is at the pond a lot'], plan: 'bake for kyle', summary: 'i fished.' }, { beliefs: [], plan: 'fish', summary: 'i rested.' }, { do: 'work', why: 'x' }, { do: 'work', why: 'x' });
 r = await A.runTurn({ now: noon + 24 * 3600e3 }); v = await A.agentsView('k');

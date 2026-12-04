@@ -265,6 +265,8 @@ body { transition: background 2s linear; }
 .composer .row { justify-content: flex-end; width: 100%; }
 .flying { position: fixed; z-index: 7; margin: 0; pointer-events: none; }
 .common { margin: 2px 0 12px; padding: 10px 12px; border-radius: 14px; background: rgba(255, 210, 90, .18); }
+/* what a bud is doing, under its name */
+.tag[data-doing]:not([data-doing=""])::after { content: attr(data-doing); display: block; font-size: 10.5px; font-weight: 500; opacity: .85; line-height: 1.25; margin-top: 1px; }
 .who { margin: 2px 0 12px; padding: 11px 13px; border-radius: 14px; background: rgba(123, 108, 246, .1); display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; overflow-wrap: anywhere; }
 .now { margin: 2px 0 12px; padding: 11px 13px; border-radius: 14px; background: rgba(90, 170, 120, .13); display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; overflow-wrap: anywhere; }
 .now h3 { margin: 0; font-size: 13px; font-weight: 600; letter-spacing: .02em; text-transform: uppercase; color: var(--muted); }
@@ -2465,11 +2467,8 @@ function updateBud(bud, dt) {
       bud.look = other && Math.random() < 0.6 ? other : { x: bud.x + rand(-4, 4), z: bud.z + rand(-4, 4), y: rand(0, 2) };
       bud.lookUntil = T + rand(1, 2.6);
     }
-    if (bud.timer <= 0 && !bud.held && bud.agent && agentSpot(bud)) {   // a bud living its own life stays around wherever it has gone (lib/agents.js)
-      const at = agentSpot(bud), far = Math.hypot(bud.x - at.x, bud.z - at.z) > 4.5;
-      bud.target = freeSpot(1.3, at, far ? 1.8 : 2.6) || { x: at.x, z: at.z }; bud.state = 'walk'; bud.look = null; bud.rush = far;
-      if (!far && bud.agent.sleepy && Math.random() < 0.3) say(bud, 'zzz', 1600);
-    } else if (bud.timer <= 0 && !bud.held) {
+    if (bud.timer <= 0 && !bud.held && bud.agent && agentSpot(bud)) agentAct(bud);   // a bud living its own life acts out what the island says it is doing (lib/agents.js)
+    else if (bud.timer <= 0 && !bud.held) {
       if (!(Math.random() < 0.5 && startActivity(bud))) {
         bud.target = freeSpot(1.6, Math.random() < 0.6 ? bud : null, Math.random() < 0.6 ? rand(3, 7) : WALK_R);
         bud.state = 'walk'; bud.look = null;
@@ -2588,10 +2587,65 @@ function agentSpot(bud) {
   if (at === 'works' || at === 'market') { const r = s.reserved[at === 'works' ? 0 : 1]; return { x: r.x * 0.86, z: r.z + r.r * 0.75 }; }
   return { x: 0, z: 2.6 };   // the square, by the fire
 }
+// What a bud is doing, as a few words under its name, and as something you can see it do.
+const GATHERS = { pond: 'fish', well: 'berries', dock: 'stone', tree: 'wood' };
+function agentDoing(bud) {
+  const a = bud.agent, other = a.with && buds.find((b) => b.data.id === a.with), who = other ? ` with ${nameOf(other)}` : '';
+  if (a.sleepy && !a.ok) return '😴 dozing';
+  if (!a.ok) return a.sleepy ? '😴 sleepy' : '🤔 thinking';
+  const item = a.item || GATHERS[a.at];
+  switch (a.act) {
+    case 'gather': return { fish: '🎣 fishing', berries: '🫐 picking berries', wood: '🪵 collecting wood', glow: '✨ gathering glow', stone: '🪨 collecting pebbles' }[item] || '🧺 gathering';
+    case 'eat': return '😋 eating'; case 'soup': return '🥣 having soup';
+    case 'rest': return a.at === 'home' ? '💤 resting at home' : a.at === 'square' ? '🔥 warming up' : a.at === 'market' ? '🍵 having tea' : '💤 resting';
+    case 'work': return '🔧 working'; case 'build': return `🔨 building${BUILDING_NAMES[a.item] ? ` the ${BUILDING_NAMES[a.item].toLowerCase()}` : ''}`;
+    case 'talk': return `💬 talking${who}`; case 'give': return `🎁 giving${other ? ` ${nameOf(other)} a gift` : ''}`;
+    case 'offer': return `🤝 offering a swap`; case 'accept': return `🤝 trading${who}`;
+    case 'store': case 'take': return '📦 at the storehouse'; case 'found': return '🚩 starting a group'; case 'join': return '🚩 joining a group';
+    case 'propose': return '📌 pinning a proposal'; case 'vote': return '🗳️ voting'; case 'go': return a.sleepy ? '😴 sleepy' : '👣 just arrived';
+  }
+  return '';
+}
+// the middle of the place it is at, to face while it works
+function agentFocus(bud) {
+  const at = bud.agent.at, s = TOWN.sites;
+  if (at === 'pond') return s.pond; if (at === 'well') return s.well; if (at === 'tree') return s.tree; if (at === 'board') return s.board;
+  if (at === 'works') return s.reserved[0]; if (at === 'market') return s.reserved[1]; if (at === 'dock') return { x: 0, z: WALK_R + 2 };
+  if (at === 'home') { const h = TOWN.homes.find((x) => x.id === bud.data.id && !x.gone); return h || { x: 0, z: 0 }; }
+  return { x: 0, z: 0 };
+}
+function agentAct(bud) {
+  const a = bud.agent, at = agentSpot(bud), far = Math.hypot(bud.x - at.x, bud.z - at.z) > 4.5;
+  if (far) { bud.target = freeSpot(1.3, at, 1.8) || { x: at.x, z: at.z }; bud.state = 'walk'; bud.look = null; bud.rush = true; return; }
+  const face = (p) => { bud.heading = Math.atan2(p.x - bud.x, p.z - bud.z); };
+  const pose = (o) => { const f = agentFocus(bud); face(f); setAct(bud, { kind: 'agent', until: T + rand(9, 15), next: T + 0.6, ...o }); bud.look = { x: f.x, z: f.z, y: o.lookY ?? 0.2 }; bud.lookUntil = T + 12; };
+  const dozing = a.sleepy && !a.ok, act = !a.ok ? (dozing ? 'doze' : 'idle') : a.act;
+  // with somebody: go and stand by them, and turn to each other
+  const other = a.with && buds.find((b) => b.data.id === a.with && b.placed && !b.gameHidden);
+  if (other && ['talk', 'give', 'offer', 'accept'].includes(act) && Math.hypot(other.x - at.x, other.z - at.z) < 6) {
+    const ang = Math.atan2(bud.z - other.z, bud.x - other.x), spot = { x: other.x + Math.cos(ang) * 1.5, z: other.z + Math.sin(ang) * 1.5 };
+    goThenDo(bud, spot, () => { face(other); setAct(bud, { kind: 'agent', until: T + rand(6, 10), next: T + 0.5, bounce: act === 'talk' ? 0.05 : 0.09, every: act === 'talk' ? 1.3 : 2.2, tilt: 0 }); bud.look = other; bud.lookUntil = T + 9; bud.happyUntil = T + 2; if (act !== 'talk') S.play('pop', { gain: 0.25 * near(bud) }); });
+    return;
+  }
+  if (act === 'doze' || (act === 'rest' && a.at === 'home')) { setAct(bud, { kind: 'nap', until: T + rand(10, 16), tilt: 0.06, next: T + 1 }); return; }
+  if (act === 'gather') return pose({ tilt: 0.3, bounce: 0.07, every: a.at === 'pond' ? 2.4 : 1.1, lookY: -0.4 });   // bending to it
+  if (act === 'build') return pose({ tilt: 0.2, bounce: 0.11, every: 0.7 });                                           // tap, tap, tap
+  if (act === 'work') return pose({ tilt: 0.1, bounce: 0.08, every: 0.9 });
+  if (act === 'eat' || act === 'soup') return pose({ tilt: 0.24, bounce: 0.04, every: 0.5, until: T + 6 });           // nibbling
+  if (act === 'rest') return pose({ tilt: -0.1, bounce: 0, every: 9 });                                                // sitting back
+  if (act === 'propose' || act === 'vote' || act === 'store' || act === 'take') return pose({ tilt: 0.05, bounce: 0.1, every: 3, until: T + 6 });
+  // nothing in particular (just arrived, or it didn't work out): potter about close by
+  bud.target = freeSpot(1.3, at, 2.4) || { x: at.x, z: at.z }; bud.state = 'walk'; bud.look = null; bud.rush = false;
+}
 function setIsland(next) {
   island = next || null;
   drawBuildings();
-  for (const b of buds) { const was = b.agent && b.agent.at; b.agent = island && island.agents[b.data.id] || null; if (b.agent && was && was !== b.agent.at && b.state === 'idle') b.timer = 0; }
+  for (const b of buds) {
+    const was = b.agent && `${b.agent.at}|${b.agent.act}|${b.agent.with}|${b.agent.doing}`; b.agent = island && island.agents[b.data.id] || null;
+    if (b.agent) b.tag.dataset.doing = agentDoing(b); else delete b.tag.dataset.doing;
+    // something new to do: stop what it was acting out and get on with this
+    if (b.agent && was && was !== `${b.agent.at}|${b.agent.act}|${b.agent.with}|${b.agent.doing}` && !b.held && !b.gameHidden) { if (b.state === 'act' && b.act && (b.act.kind === 'agent' || b.act.kind === 'nap')) endActivity(b, 0.2); else if (b.state === 'idle') b.timer = 0; }
+  }
   if (cardBud && !cardList) renderCardBody();
 }
 // What the buds have built stands on the two plots the town kept free (the works to the west, the market to the east),
@@ -2832,6 +2886,11 @@ function endActivity(bud, rest = rand(1.5, 4)) {
 function updateActivity(bud, dt) {
   const a = bud.act;
   if (!a) { endActivity(bud); return; }
+  if (a.kind === 'agent') {   // acting out what the island says it is doing: a lean, and a little bob in time with the work
+    if (a.bounce && T > a.next) { bud.syv -= a.bounce; a.next = T + a.every * rand(0.85, 1.2); }
+    if (T > a.until) endActivity(bud, rand(0.6, 2));
+    return;
+  }
   if (a.kind === 'nap') {
     // slow breathing, and the odd z
     bud.syv += Math.sin(T * 2.2) * 0.0016 * dt * 60;   // the same depth at any frame rate
