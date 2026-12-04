@@ -2572,7 +2572,8 @@ const busy = (b) => !b.placed || b.held || b.pose || b.rush || b.state === 'drop
    happened. Here that shows as where each bud hangs about, what it says out loud now and then, and a "right now" on its
    card. Buds without a sheet yet carry on as before. */
 let island = null, islandSayAt = 12;
-const PLACE_NAMES = { home: 'at home', square: 'in the square', pond: 'at the pond', well: 'in the garden by the well', tree: 'at the big tree', dock: 'at the dock', board: 'at the notice board' };
+const PLACE_NAMES = { home: 'at home', square: 'in the square', pond: 'at the pond', well: 'in the garden by the well', tree: 'at the big tree', dock: 'at the dock', board: 'at the notice board', works: 'at the works', market: 'at the market' };
+const BUILDING_NAMES = { garden: 'Garden', workshop: 'Workshop', storehouse: 'Storehouse', stall: 'Market stall', teahouse: 'Tea house', lamp: 'Glow lamp', hall: 'Meeting hall' };
 const NEED_NAMES = { full: 'Full', cozy: 'Cozy', company: 'Company', purpose: 'Purpose' };
 const GOOD_ICONS = { fish: '🐟', berries: '🫐', wood: '🪵', glow: '✨', stone: '🪨' };
 function agentSpot(bud) {
@@ -2584,12 +2585,44 @@ function agentSpot(bud) {
   if (at === 'tree') return { x: s.tree.x, z: s.tree.z + 2.2 };
   if (at === 'board') return { x: s.board.x, z: s.board.z + 1.6 };
   if (at === 'dock') return { x: 0, z: WALK_R - 2.2 };
+  if (at === 'works' || at === 'market') { const r = s.reserved[at === 'works' ? 0 : 1]; return { x: r.x * 0.86, z: r.z + r.r * 0.75 }; }
   return { x: 0, z: 2.6 };   // the square, by the fire
 }
 function setIsland(next) {
   island = next || null;
+  drawBuildings();
   for (const b of buds) { const was = b.agent && b.agent.at; b.agent = island && island.agents[b.data.id] || null; if (b.agent && was && was !== b.agent.at && b.state === 'idle') b.timer = 0; }
   if (cardBud && !cardList) renderCardBody();
+}
+// What the buds have built stands on the two plots the town kept free (the works to the west, the market to the east),
+// with the garden by the well and glow lamps round the square. Something half built shows as a frame of posts.
+const islandProps = { group: null, key: '' };
+function drawBuildings() {
+  if (!TOWN || !town.group) return;
+  const built = island ? island.built : {}, doing = island ? Object.keys(island.projects) : [], key = JSON.stringify([built, doing]);
+  if (key === islandProps.key) return; islandProps.key = key;
+  if (islandProps.group) { town.group.remove(islandProps.group); for (const o of islandProps.obstacles || []) { const i = obstacles.indexOf(o); if (i >= 0) obstacles.splice(i, 1); } }
+  const g = islandProps.group = new THREE.Group(), obs = islandProps.obstacles = []; town.group.add(g);
+  const wood = townMat(WOOD), dark = townMat('#6B4630'), cream = townMat('#F4EBDD'), s = TOWN.sites, W = s.reserved[0], E = s.reserved[1];
+  const roof = (w, d, h, col, x, y, z) => { const m = new THREE.Mesh(new THREE.ConeGeometry(Math.hypot(w, d) * 0.56, h, 4), townMat(col)); m.rotation.y = Math.PI / 4; m.scale.set(1, 1, d / w); m.position.set(x, y + h / 2, z); return m; };
+  const at = (x, z, ry, make, r = 1.1) => { const b = new THREE.Group(); make(b); b.position.set(x, 0, z); b.rotation.y = ry; g.add(b); const o = { x, z, r }; obstacles.push(o); obs.push(o); };
+  const frame = (b, w, d, h) => { for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.add(TBOX(0.09, h, 0.09, wood, sx * w / 2, h / 2, sz * d / 2)); for (const sz of [-1, 1]) b.add(TBOX(w, 0.08, 0.08, wood, 0, h, sz * d / 2)); b.add(TBOX(0.5, 0.36, 0.05, townMat('#FFE98A'), 0, 0.6, d / 2 + 0.05)); };
+  const SPOT = { storehouse: [W.x - 1.0, W.z - 0.9, 0.5], workshop: [W.x + 1.0, W.z - 0.6, -0.4], hall: [W.x, W.z + 1.2, 0], stall: [E.x - 0.9, E.z + 0.4, 0.3], teahouse: [E.x + 0.8, E.z - 0.7, -0.5], garden: [s.well.x + 2.0, s.well.z + 0.4, 0.2] };
+  const MAKE = {
+    storehouse: (b) => { b.add(TBOX(1.9, 1.3, 1.5, townMat('#C9965F'), 0, 0.65, 0), roof(2.1, 1.7, 0.9, '#8A5A3C', 0, 1.3, 0), TBOX(0.6, 0.8, 0.05, dark, 0, 0.4, 0.77)); for (const x of [-0.7, 0.7]) b.add(TBOX(0.4, 0.4, 0.4, wood, x, 0.2, 1.05)); },
+    workshop: (b) => { b.add(TBOX(1.7, 1.1, 1.3, cream, 0, 0.55, 0), roof(1.9, 1.5, 0.7, '#5E7D8A', 0, 1.1, 0), TBOX(1.0, 0.08, 0.5, wood, 0, 0.55, 0.95), TBOX(0.08, 0.55, 0.08, dark, -0.4, 0.27, 0.95), TBOX(0.08, 0.55, 0.08, dark, 0.4, 0.27, 0.95), TBOX(0.12, 0.3, 0.5, townMat('#8E8E9A'), 0.2, 0.74, 0.95)); },
+    hall: (b) => { b.add(TBOX(2.4, 1.5, 1.6, cream, 0, 0.75, 0), roof(2.7, 1.9, 1.1, '#C96A5A', 0, 1.5, 0), TBOX(0.7, 1.0, 0.05, dark, 0, 0.5, 0.82)); for (const x of [-1.0, 1.0]) b.add(TBOX(0.14, 1.5, 0.14, wood, x, 0.75, 0.95)); b.add(TBOX(2.3, 0.12, 0.3, wood, 0, 1.5, 0.95)); },
+    stall: (b) => { b.add(TBOX(1.6, 0.8, 0.7, wood, 0, 0.4, 0)); for (const x of [-0.75, 0.75]) b.add(TBOX(0.07, 1.7, 0.07, dark, x, 0.85, 0.3)); for (let i = 0; i < 4; i++) b.add(TBOX(0.42, 0.06, 1.1, townMat(i % 2 ? '#F4EBDD' : '#C8553D'), -0.63 + i * 0.42, 1.72, 0.1)); for (const [x, c] of [[-0.45, '#E8873A'], [0, '#7FB069'], [0.45, '#8FB8D8']]) b.add(TBOX(0.3, 0.16, 0.3, townMat(c), x, 0.88, 0)); },
+    teahouse: (b) => { b.add(TBOX(1.8, 1.1, 1.5, townMat('#EAD9C0'), 0, 0.55, 0), roof(2.1, 1.8, 0.8, '#7FB069', 0, 1.1, 0), TBOX(0.5, 0.8, 0.05, dark, -0.4, 0.4, 0.77), TBOX(0.5, 0.4, 0.05, townMat('#CFEBFF'), 0.4, 0.7, 0.77)); const t = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.06, 12), wood); t.position.set(0.3, 0.5, 1.4); b.add(t, TBOX(0.08, 0.5, 0.08, dark, 0.3, 0.25, 1.4)); },
+    garden: (b) => { for (const [x, z] of [[0, 0], [0, 0.9], [1.0, 0.45]]) { b.add(TBOX(0.9, 0.16, 0.7, townMat('#8A6A4E'), x, 0.08, z)); for (const dx of [-0.25, 0.05, 0.3]) { const p = new THREE.Mesh(new THREE.SphereGeometry(0.13, 7, 5), townMat('#5E9E58')); p.position.set(x + dx, 0.24, z + (dx > 0 ? 0.12 : -0.1)); const f = new THREE.Mesh(new THREE.SphereGeometry(0.05, 6, 4), townMat('#5B6FD8')); f.position.set(x + dx + 0.06, 0.31, z); b.add(p, f); } } },
+  };
+  for (const k of Object.keys(SPOT)) {
+    const [x, z, ry] = SPOT[k], face = Math.atan2(-x, -z) + ry * 0.3;
+    if (built[k]) at(x, z, k === 'garden' ? ry : face, MAKE[k], k === 'garden' ? 0.9 : 1.2);
+    else if (doing.includes(k)) at(x, z, face, (b) => frame(b, 1.5, 1.2, 1.2), 0.9);
+  }
+  const SQR = TOWN.squareR || 4, lamps = Math.min(3, built.lamp || 0) + (doing.includes('lamp') ? 1 : 0);
+  for (let i = 0; i < Math.min(3, lamps); i++) { const a = -0.6 + i * 2.1, x = Math.cos(a) * (SQR + 0.5), z = Math.sin(a) * (SQR + 0.5), done = i < (built.lamp || 0); at(x, z, 0, (b) => { b.add(TBOX(0.1, done ? 1.9 : 1.0, 0.1, dark, 0, done ? 0.95 : 0.5, 0)); if (done) { const l = new THREE.Mesh(new THREE.SphereGeometry(0.2, 10, 8), new THREE.MeshBasicMaterial({ color: 0xFFE9A8 })); l.position.y = 2.0; b.add(l); } }, 0.3); }
 }
 async function refreshIsland() { try { const r = await fetch('/api/world?island=1', { credentials: 'same-origin', cache: 'no-store' }); if (r.ok) setIsland((await r.json()).island); } catch (e) { /* next time */ } }
 // now and then one of them says its line out loud
@@ -2613,6 +2646,7 @@ function agentBox(bud) {
   box.append(needs);
   const bag = Object.entries(a.bag).filter(([, n]) => n > 0);
   box.append(el('p', 'muted', bag.length ? `Carrying: ${bag.map(([k, n]) => `${GOOD_ICONS[k] || ''} ${n} ${k}`).join(' · ')}` : 'Carrying nothing.'));
+  if (a.groups && a.groups.length) { const gp = el('p'); gp.append(el('b', null, 'Belongs to: '), document.createTextNode(a.groups.join(' · '))); box.append(gp); }
   if (a.plan) { const pl = el('p'); pl.append(el('b', null, 'Today’s plan: '), document.createTextNode(a.plan)); box.append(pl); }
   if (a.beliefs.length) { const det = el('details'), ul = el('ul'); det.append(el('summary', null, `What ${nameOf(bud)} has come to think`)); for (const t of a.beliefs) ul.append(el('li', null, t)); det.append(ul); box.append(det); }
   if (a.lately.length) { const det = el('details'), ul = el('ul'); det.append(el('summary', null, 'Lately')); for (const t of a.lately.slice().reverse()) ul.append(el('li', null, t.replace(/^You /, `${nameOf(bud)} `).replace(/ You said:/, ' Said:'))); det.append(ul); box.append(det); }
@@ -2640,6 +2674,15 @@ function islandFeedBox() {
   box.append(el('h3', null, `Lately on the island · turn ${island.turn}, ${ago(island.at)}`));
   for (const f of island.feed.slice(0, 10)) { const li = el('li'), t = el('span'); t.append(el('b', null, f.name), document.createTextNode(` ${f.text}.${f.say ? ` “${f.say}”` : ''}`)); li.append(el('span', 'ico', f.ok ? '•' : '×'), t, el('span', 'when', f.why ? `because: ${f.why}` : '')); ul.append(li); }
   box.append(ul, el('p', 'muted', `Left to gather: ${Object.entries(island.stock).map(([k, n]) => `${GOOD_ICONS[k] || ''} ${Math.floor(n)} ${k}`).join(' · ')}`));
+  const goods = (o) => Object.entries(o).filter(([, n]) => n > 0).map(([k, n]) => `${GOOD_ICONS[k] || ''} ${n} ${k}`).join(' · ');
+  const line = (label, text) => { const p = el('p'); p.style.cssText = 'margin: 6px 0 0; font-size: 14px; line-height: 1.4;'; p.append(el('b', null, label + ' '), document.createTextNode(text)); box.append(p); };
+  const built = Object.entries(island.built).filter(([, n]) => n > 0);
+  if (built.length) line('Built:', built.map(([k, n]) => `${BUILDING_NAMES[k] || k}${n > 1 ? ` ×${n}` : ''}${island.builders[k] ? ` (${island.builders[k].join(', ')})` : ''}`).join(' · '));
+  for (const [k, pr] of Object.entries(island.projects)) line(`Being built: ${BUILDING_NAMES[k] || k}.`, `Still needs ${goods(pr.needs)}. So far: ${pr.by.join(', ')}.`);
+  if (island.hasStore) line('In the storehouse:', goods(island.store) || 'nothing');
+  if (island.offers.length) line('Offers:', island.offers.map((o) => `${o.from}: ${o.text}${o.open ? ' (at the stall)' : ''}`).join(' · '));
+  for (const gr of island.groups) line(`${gr.name}:`, `${gr.about}. Members: ${gr.members.map((m) => m.name).join(', ')}.`);
+  if (island.trades) line('Trades so far:', String(island.trades));
   return box;
 }
 function startActivity(bud) {

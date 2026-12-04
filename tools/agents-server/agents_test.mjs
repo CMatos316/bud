@@ -28,6 +28,36 @@ for (let i = 0; i < 60; i++) run(c, w, []); ok(Object.values(c[1].a.needs).every
 ok(w.stock.fish === 6 && w.stock.glow === 4, 'what was taken grows back to its limit and no further');
 c[0].a.whisper = { text: 'share with kyle', day: 'd', at: 1, used: false }; run(c, w, [['m', { do: 'rest', why: 'x' }]]); ok(c[0].a.whisper.used && c[0].a.whisper.did, 'a whisper is marked used and what the bud did next is kept');
 
+// building together
+c = cast(); w = A.newWorld(); w.turn = 5; c[0].a.bag = { wood: 3, stone: 2, glow: 3 }; c[1].a.bag = { wood: 4, stone: 1 };
+feed = run(c, w, [['m', { do: 'build', kind: 'garden', why: 'x' }]]); ok(!feed[0].ok && /goes up at the garden by the well/.test(feed[0].text), 'a building only goes up at its own place');
+c[0].a.at = c[1].a.at = 'well'; feed = run(c, w, [['m', { do: 'build', kind: 'garden', why: 'x' }]]);
+ok(feed[0].ok && c[0].a.bag.wood === 0 && c[0].a.bag.stone === 1 && c[0].a.bag.glow === 3 && /still needs 1 wood, 1 stone/.test(feed[0].text) && w.projects.garden && !A.has(w, 'garden'), 'starting one takes only what it needs from your bag (four things a turn) and says what is left');
+feed = run(c, w, [['k', { do: 'build', kind: 'garden', why: 'x' }]]);
+ok(feed[0].ok && /finished it/.test(feed[0].text) && A.has(w, 'garden') && !w.projects.garden && w.builders.garden.join() === 'Mochi,Kyle' && c[1].a.bag.wood === 3 && /the garden was finished/.test(c[0].a.memory.at(-1).text), 'a second bud finishes it, both are named as builders, and the others hear');
+for (let i = 0; i < 20; i++) run(c, w, []); ok(w.stock.berries === 12, 'with the garden, more berries grow (12 instead of 8)');
+c[0].a.needs = { full: 8, cozy: 8, company: 8, purpose: 8 }; feed = run(c, w, [['m', { do: 'build', kind: 'garden', why: 'x' }]]); ok(!feed[0].ok && /already there/.test(feed[0].text), 'you cannot build a second one');
+// trade
+c = cast(); w = A.newWorld(); w.turn = 9; c[0].a.at = c[1].a.at = 'pond'; c[0].a.bag = { fish: 3 }; c[1].a.bag = { glow: 2 };
+feed = run(c, w, [['m', { do: 'offer', to: 'Kyle', what: 'fish', n: 2, want: 'glow', m: 1, why: 'x' }]]); ok(feed[0].ok && w.offers.length === 1 && /Mochi offered you 2 fish for 1 glow/.test(c[1].a.memory.at(-1).text), 'an offer is remembered by the bud it was made to');
+ok(/Offers made to you: Mochi offers 2 fish for 1 glow/.test(A.turnPrompt(c[1], { world: w, cast: c, hour: 9 }).user), 'and shown to it on its turn');
+feed = run(c, w, [['k', { do: 'accept', to: 'Mochi', why: 'x' }]]); ok(feed[0].ok && c[0].a.bag.fish === 1 && c[0].a.bag.glow === 1 && c[1].a.bag.fish === 2 && c[1].a.bag.glow === 1 && !w.offers.length && w.trades === 1, 'accepting swaps the goods both ways and the offer is gone');
+feed = run(c, w, [['m', { do: 'offer', what: 'fish', n: 1, want: 'glow', m: 1, why: 'x' }]]); ok(!feed[0].ok && /needs the market stall/.test(feed[0].text), 'an offer to everyone needs the market stall');
+w.built.stall = 1; c[0].a.at = 'market'; feed = run(c, w, [['m', { do: 'offer', what: 'fish', n: 1, want: 'glow', m: 1, why: 'x' }]]); ok(feed[0].ok && w.offers[0].to === null, 'with a stall, an offer can be left for anyone');
+feed = run(c, w, [['k', { do: 'accept', to: 'Mochi', why: 'x' }]]); ok(!feed[0].ok && /wasn’t at the market/.test(feed[0].text), 'which has to be taken up at the market');
+c[1].a.at = 'market'; c[0].a.at = 'home'; feed = run(c, w, [['k', { do: 'accept', to: 'Mochi', why: 'x' }]]); ok(feed[0].ok && c[1].a.bag.fish === 3 && c[0].a.bag.glow === 2, 'and can be, even with the seller elsewhere');
+c[0].a.at = 'market'; run(c, w, [['m', { do: 'offer', what: 'fish', n: 4, want: 'glow', m: 1, why: 'x' }]]); ok(w.offers.length === 0, 'you cannot offer more than you carry');
+c[0].a.bag.fish = 1; run(c, w, [['m', { do: 'offer', what: 'fish', n: 1, want: 'wood', m: 4, why: 'x' }]]); for (let i = 0; i < 4; i++) { w.turn++; run(c, w, []); } ok(w.offers.length === 0, 'an offer nobody takes lapses after four turns');
+// the storehouse
+feed = run(c, w, [['m', { do: 'store', what: 'fish', n: 1, why: 'x' }]]); ok(!feed[0].ok && /nobody has built one/.test(feed[0].text), 'no storehouse until one is built');
+w.built.storehouse = 1; c[0].a.at = c[1].a.at = 'works'; run(c, w, [['m', { do: 'store', what: 'fish', n: 3, why: 'x' }]]); ok(w.store.fish === 1 && !c[0].a.bag.fish, 'storing puts in what you actually have');
+run(c, w, [['k', { do: 'take', what: 'fish', why: 'x' }]]); feed = run(c, w, [['k', { do: 'take', what: 'fish', why: 'x' }]]); ok(c[1].a.bag.fish === 4 && !feed[0].ok && w.store.fish === 0, 'anyone can take from it, one at a time, until it is empty');
+// groups
+feed = run(c, w, [['m', { do: 'found', group: 'Fishing Co-op', about: 'share the catch', why: 'x' }], ['k', { do: 'join', group: 'fishing co-op', why: 'x' }]]);
+ok(feed[0].ok && feed[1].ok && w.groups[0].members.map((x) => x.name).join() === 'Mochi,Kyle' && /Mochi founded a group called Fishing Co-op/.test(c[1].a.memory.at(-2).text), 'a bud founds a group, the others hear of it, and another joins');
+ok(!run(c, w, [['k', { do: 'found', group: 'FISHING CO-OP', why: 'x' }]])[0].ok && !run(c, w, [['k', { do: 'join', group: 'Fishing Co-op', why: 'x' }]])[0].ok && !run(c, w, [['k', { do: 'join', group: 'Nope', why: 'x' }]])[0].ok, 'no second group of the same name, no joining twice, no joining what does not exist');
+const p3 = A.turnPrompt(c[0], { world: w, cast: c, hour: 9 }); ok(/Standing on the island: the market stall, the storehouse/.test(p3.user) && /Groups: Fishing Co-op \(share the catch; members: Mochi, Kyle\)/.test(p3.user) && /In the storehouse:/.test(p3.user) && /name their price in glow/.test(p3.system) && /storehouse \(at works; needs 8 wood, 6 stone/.test(p3.system), 'a bud is shown what stands, what the store holds, the groups, what can be built, and that glow is what buds price in');
+
 // what a bud is shown
 c = cast(); c[1].a.at = 'pond'; c[0].a.whisper = { text: 'be nice', used: false }; c[0].a.beliefs = ['kyle shares']; c[0].a.plan = 'bake';
 let p = A.turnPrompt(c[0], { world: w, cast: c, hour: 9 });
