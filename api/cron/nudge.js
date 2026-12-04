@@ -35,8 +35,10 @@ export async function GET(request) {
   // every half hour: one turn of the living island (lib/agents.js). It keeps its own clock, so extra calls do nothing.
   if (new URL(request.url).searchParams.get('turn') === '1') {
     try {
-      const drafted = await draftMissing(3).catch((err) => { console.error('sheet drafts failed:', err); return -1; });   // newcomers join within the hour
-      return Response.json({ ...(await runTurn()), drafted });
+      // (this is called every minute; the island decides for itself whether a turn is due)
+      const r = await runTurn();
+      const drafted = r.ran && !r.fast ? await draftMissing(3).catch((err) => { console.error('sheet drafts failed:', err); return -1; }) : 0;   // newcomers join within the hour
+      return Response.json({ ...r, drafted });
     } catch (err) { console.error('island turn failed:', err); return Response.json({ ran: false, error: 'failed' }, { status: 500 }); }
   }
   try {

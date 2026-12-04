@@ -53,6 +53,7 @@ feed = run(c, w, [['m', { do: 'store', what: 'fish', n: 1, why: 'x' }]]); ok(!fe
 w.built.storehouse = 1; c[0].a.at = c[1].a.at = 'works'; run(c, w, [['m', { do: 'store', what: 'fish', n: 3, why: 'x' }]]); ok(w.store.fish === 1 && !c[0].a.bag.fish, 'storing puts in what you actually have');
 run(c, w, [['k', { do: 'take', what: 'fish', why: 'x' }]]); feed = run(c, w, [['k', { do: 'take', what: 'fish', why: 'x' }]]); ok(c[1].a.bag.fish === 4 && !feed[0].ok && w.store.fish === 0, 'anyone can take from it, one at a time, until it is empty');
 // groups
+for (const x of c) x.a.needs = { full: 9, cozy: 9, company: 9, purpose: 9 };
 feed = run(c, w, [['m', { do: 'found', group: 'Fishing Co-op', about: 'share the catch', why: 'x' }], ['k', { do: 'join', group: 'fishing co-op', why: 'x' }]]);
 ok(feed[0].ok && feed[1].ok && w.groups[0].members.map((x) => x.name).join() === 'Mochi,Kyle' && /Mochi founded a group called Fishing Co-op/.test(c[1].a.memory.at(-2).text), 'a bud founds a group, the others hear of it, and another joins');
 ok(!run(c, w, [['k', { do: 'found', group: 'FISHING CO-OP', why: 'x' }]])[0].ok && !run(c, w, [['k', { do: 'join', group: 'Fishing Co-op', why: 'x' }]])[0].ok && !run(c, w, [['k', { do: 'join', group: 'Nope', why: 'x' }]])[0].ok, 'no second group of the same name, no joining twice, no joining what does not exist');
@@ -150,4 +151,17 @@ AI.queue.push({ do: 'rest', why: 'x' }, { do: 'rest', why: 'x' }); const before 
 const models = AI.calls.slice(before).map((q) => q.model).sort().join();
 const logDoc = (await F.db().collection('guilds').doc('G').collection('islandLog').doc(String(r.turn).padStart(6, '0')).get()).data(), dayDoc = (await F.db().collection('guilds').doc('G').collection('islandDays').doc('2026-12-15').get()).data();
 ok(r.ran && models === [A.DEEP, A.FAST].sort().join() && logDoc.acts.length === 2 && logDoc.exp === 'minds' && logDoc.acts.some((x) => x.model === A.DEEP) && dayDoc.buds === 2 && 'gini' in dayDoc, '“bigger minds”: the chosen bud thinks on the deeper model; every decision and the day’s numbers are logged');
+// the island's clock: short turns while someone watches
+c = cast(); w = A.newWorld(); w.turn = 1; c[0].a.at = 'pond'; c[0].a.needs = { full: 9, cozy: 9, company: 9, purpose: 9 }; w.stock.fish = 3;
+feed = A.resolve(w, c, new Map([['m', { do: 'gather', why: 'x' }]]), ['m'], 2);
+ok(c[0].a.bag.fish === 2 && c[0].a.busyUntil === 32 && w.clock === 2 && Math.abs(c[0].a.needs.full - (9 - 0.35 * 2 / 30)) < 0.002 && Math.abs(w.stock.fish - (1 + 2 / 30)) < 0.002, 'a two-minute turn is a small step: feelings slip and fish grow back a fifteenth as much, and gathering keeps the bud busy for half an hour');
+const wref2 = F.db().collection('guilds').doc('G').collection('meta').doc('agentWorld'), cur2 = (await wref2.get()).data(), t0 = Date.parse('2026-12-16T17:00:00Z');
+await wref2.set({ ...cur2, exp: null, lastTurnAt: t0 - 31 * 60e3, reflected: '2026-12-16', bill: { month: '', usd: 0, calls: 0 }, fast: null });
+AI.queue.push({ do: 'rest', why: 'x' }, { do: 'go', where: 'square', why: 'x' }); r = await A.runTurn({ now: t0 }); ok(r.ran && !r.fast && r.minutes === 30, 'with nobody watching, a turn covers half an hour');
+ok((await A.runTurn({ now: t0 + 2 * 60e3 })).why === 'too soon', 'and the next is not due two minutes later');
+await A.touchWatch(t0 + 2 * 60e3); let n1 = AI.calls.length; AI.queue.push({ do: 'talk', to: 'Mochi', say: 'hi', why: 'x' }, { do: 'rest', why: 'x' });
+r = await A.runTurn({ now: t0 + 2 * 60e3 + 5e3 }); const asked = AI.calls.length - n1;
+ok(r.ran && r.fast && r.minutes === 2 && asked === 1 && r.acted === 1, 'once someone is watching, a two-minute turn runs, and the bud that is busy resting is not asked (so it costs less)');
+AI.queue.length = 0; ok((await A.runTurn({ now: t0 + 3 * 60e3 })).why === 'too soon' && (await A.runTurn({ now: t0 + 9 * 60e3 })).why === 'too soon', 'not faster than every two minutes, and it drops back to half-hourly once the watcher has gone');
+await wref2.set({ ...(await wref2.get()).data(), fast: { day: '2026-12-16', n: A.FAST_PER_DAY } }); await A.touchWatch(t0 + 12 * 60e3); ok((await A.runTurn({ now: t0 + 12 * 60e3 + 5e3 })).why === 'too soon', 'after the day’s allowance of fast turns, watching no longer speeds it up');
 console.log(fails ? `${fails} FAILED` : 'all checks passed');

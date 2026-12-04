@@ -35,7 +35,7 @@
     },
     {
       "path": "/api/cron/nudge?turn=1",
-      "schedule": "7,37 * * * *"
+      "schedule": "* * * * *"
     }
   ],
   "redirects": [

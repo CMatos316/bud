@@ -2637,7 +2637,7 @@ const ago = (ms) => { const m = Math.max(0, Math.round((Date.now() - ms) / 60e3)
 function agentBox(bud) {
   const a = bud.agent; if (!a) return null;
   const box = el('section', 'now'), d = bud.data;
-  box.append(el('h3', null, a.sleepy ? 'Right now · sleepy' : 'Right now'));
+  box.append(el('h3', null, a.sleepy ? 'Right now · sleepy' : a.busy ? 'Right now · busy' : 'Right now'));
   const p = el('p', 'now-did'); p.append(el('b', null, `${PLACE_NAMES[a.at] || a.at}: `), document.createTextNode(a.doing || '…')); box.append(p);
   if (a.say) box.append(el('p', 'now-say', `“${a.say}”`));
   if (a.why) box.append(el('p', 'muted', `Why: ${a.why}`));
@@ -2672,6 +2672,7 @@ function islandFeedBox() {
   if (!island || !island.feed.length) return null;
   const box = el('section', 'diary'), ul = el('ul');
   box.append(el('h3', null, `Lately on the island · turn ${island.turn}, ${ago(island.at)}`));
+  box.append(el('p', 'muted', island.fastLeft > 0 ? 'While someone is watching, the island takes a turn every two minutes.' : 'The island has had its fill of quick turns for today, so it is back to one every half hour.'));
   if (island.experiment) { const x = el('p'); x.style.cssText = 'margin: 0 0 8px; padding: 8px 10px; border-radius: 10px; background: rgba(255, 210, 90, .22); font-size: 14px; line-height: 1.4;'; x.append(el('b', null, 'This week’s experiment: '), document.createTextNode(`${island.experiment.title}${island.experiment.who ? ` (${island.experiment.who})` : ''}. We’re watching: ${island.experiment.expect}`)); box.append(x); }
   for (const f of island.feed.slice(0, 10)) { const li = el('li'), t = el('span'); t.append(el('b', null, f.name), document.createTextNode(` ${f.text}.${f.say ? ` “${f.say}”` : ''}`)); li.append(el('span', 'ico', f.ok ? '•' : '×'), t, el('span', 'when', f.why ? `because: ${f.why}` : '')); ul.append(li); }
   box.append(ul, el('p', 'muted', `Left to gather: ${Object.entries(island.stock).map(([k, n]) => `${GOOD_ICONS[k] || ''} ${Math.floor(n)} ${k}`).join(' · ')}`));
@@ -5375,7 +5376,8 @@ function showCenter(title, text, linkText, href = '/') {
   if (TOWN) for (const bud of buds) setPorch(bud.data.id, bud.data.porch);
   // back from the Rock: your bud is just off the ferry, at the head of the dock
   dinnerStart();
-  setIsland(world.island); setInterval(refreshIsland, 5 * 60e3);
+  // while this page is in front of someone it asks every half minute, which is also what quickens the island's turns
+  setIsland(world.island); setInterval(() => { if (document.visibilityState === 'visible') refreshIsland(); }, 30e3);
   if (FROM_FAR && mine && TOWN && !dinner.stage) {
     mine.x = 0.3; mine.z = WALK_R - 1; mine.heading = Math.PI; mine.timer = 4;
     setTimeout(() => { focusOn(mine, 5, distFor(9)); mine.happyUntil = T + 2; mine.syv -= 0.14; mine.lookCameraUntil = T + 4; say(mine, pick(['we’re back!', 'home again!', 'what a trip!']), 2000); }, 900);
