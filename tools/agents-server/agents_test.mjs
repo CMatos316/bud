@@ -58,6 +58,43 @@ ok(feed[0].ok && feed[1].ok && w.groups[0].members.map((x) => x.name).join() ===
 ok(!run(c, w, [['k', { do: 'found', group: 'FISHING CO-OP', why: 'x' }]])[0].ok && !run(c, w, [['k', { do: 'join', group: 'Fishing Co-op', why: 'x' }]])[0].ok && !run(c, w, [['k', { do: 'join', group: 'Nope', why: 'x' }]])[0].ok, 'no second group of the same name, no joining twice, no joining what does not exist');
 const p3 = A.turnPrompt(c[0], { world: w, cast: c, hour: 9 }); ok(/Standing on the island: the market stall, the storehouse/.test(p3.user) && /Groups: Fishing Co-op \(share the catch; members: Mochi, Kyle\)/.test(p3.user) && /In the storehouse:/.test(p3.user) && /name their price in glow/.test(p3.system) && /storehouse \(at works; needs 8 wood, 6 stone/.test(p3.system), 'a bud is shown what stands, what the store holds, the groups, what can be built, and that glow is what buds price in');
 
+// the Charter
+const three = () => [...cast(), { id: 'l', name: 'Liv', sheet: sheet('gardener'), a: A.newAgent() }];
+const turnOn = (cc, ww, list) => { ww.turn++; for (const x of cc) x.a.needs = { full: 9, cozy: 9, company: 9, purpose: 9 }; return run(cc, ww, list); };   // (needs topped up: these checks are about the laws)
+c = three(); w = A.newWorld(); w.turn = 20; w.today = 'd1'; w.built.storehouse = 1;
+feed = turnOn(c, w, [['m', { do: 'propose', law: 'tithe', n: 20, why: 'x' }]]); ok(!feed[0].ok && /pinned at the notice board/.test(feed[0].text), 'a proposal has to be pinned at the notice board');
+c[0].a.at = 'board'; feed = turnOn(c, w, [['m', { do: 'propose', law: 'tithe', n: 20, say: 'for the winter', why: 'x' }]]);
+ok(feed[0].ok && w.proposals.length === 1 && w.proposals[0].yes.join() === 'm' && /Mochi proposed a law \(#1\): 20% of everything gathered/.test(c[1].a.memory.at(-1).text), 'a proposal is pinned, its proposer counts as a yes, and everyone hears');
+ok(/Open proposals: #1 from Mochi: 20% of everything gathered goes to the storehouse \(1 yes, 0 no; you have NOT voted yet\)/.test(A.turnPrompt(c[1], { world: w, cast: c, hour: 9 }).user), 'every bud is shown the open proposal and whether it has voted');
+turnOn(c, w, [['k', { do: 'vote', on: 1, yes: false, why: 'x' }]]); ok(w.proposals.length === 1 && w.charter.laws.length === 0, 'the vote stays open while someone has not voted');
+feed = turnOn(c, w, [['k', { do: 'vote', on: 1, yes: true, why: 'x' }], ['l', { do: 'vote', on: 1, yes: true, why: 'x' }]]);
+ok(!feed[0].ok && feed[1].ok && w.proposals.length === 0 && w.charter.laws.length === 1 && w.charter.laws[0].n === 1 && w.decided[0].passed && /passed and is now the law/.test(c[2].a.memory.at(-1).text), 'nobody votes twice; with two yes and one no it passes, and everyone is told');
+// enforcement: the tithe
+c[1].a.at = 'pond'; c[1].a.needs = { full: 9, cozy: 9, company: 9, purpose: 9 }; for (let i = 0; i < 3; i++) turnOn(c, w, [['k', { do: 'gather', why: 'x' }]]);
+ok(w.store.fish === 1 && c[1].a.bag.fish === 5 && w.tithed === 1, 'the tithe is taken by the island itself: of six fish gathered at 20%, one went to the storehouse');
+// ration, and keeper
+c[0].a.at = 'board'; turnOn(c, w, [['m', { do: 'propose', law: 'ration', n: 1, why: 'x' }]]); turnOn(c, w, [['k', { do: 'vote', yes: true, why: 'x' }], ['l', { do: 'vote', yes: true, why: 'x' }]]);
+c[2].a.at = 'works'; w.store.fish = 3; turnOn(c, w, [['l', { do: 'take', what: 'fish', why: 'x' }]]); feed = turnOn(c, w, [['l', { do: 'take', what: 'fish', why: 'x' }]]);
+ok(c[2].a.bag.fish === 1 && !feed[0].ok && /already taken today/.test(feed[0].text), 'a ration is enforced: one a day and no more');
+w.today = 'd2'; feed = turnOn(c, w, [['l', { do: 'take', what: 'fish', why: 'x' }]]); ok(feed[0].ok, 'and starts again the next day');
+turnOn(c, w, [['m', { do: 'propose', law: 'keeper', to: 'Liv', why: 'x' }]]); turnOn(c, w, [['k', { do: 'vote', yes: true, why: 'x' }], ['l', { do: 'vote', yes: true, why: 'x' }]]);
+c[1].a.at = 'works'; feed = turnOn(c, w, [['k', { do: 'take', what: 'fish', why: 'x' }]]); ok(!feed[0].ok && /only Liv may/.test(feed[0].text), 'with a storekeeper, nobody else can take');
+// protect, a custom, and a failed vote
+turnOn(c, w, [['m', { do: 'propose', law: 'protect', what: 'fish', why: 'x' }]]); turnOn(c, w, [['k', { do: 'vote', yes: false, why: 'x' }], ['l', { do: 'vote', yes: false, why: 'x' }]]);
+ok(!w.decided[0].passed && !w.charter.laws.some((l) => l.kind === 'protect'), 'one yes and two no does not pass');
+turnOn(c, w, [['m', { do: 'propose', law: 'protect', what: 'fish', why: 'x' }]]); turnOn(c, w, [['l', { do: 'vote', yes: true, why: 'x' }]]); for (let i = 0; i < 4; i++) turnOn(c, w, []);
+ok(w.charter.laws.some((l) => l.kind === 'protect'), 'a vote closes after two hours even if someone never votes, and two of two voting passes');
+c[1].a.at = 'pond'; c[1].a.needs = { full: 9, cozy: 9, company: 9, purpose: 9 }; feed = turnOn(c, w, [['k', { do: 'gather', what: 'fish', why: 'x' }]]); ok(!feed[0].ok && /the law says nobody gathers fish/.test(feed[0].text), 'a protected thing cannot be gathered');
+c[0].a.needs = { full: 9, cozy: 9, company: 9, purpose: 9 }; turnOn(c, w, [['m', { do: 'propose', law: 'custom', about: 'nobody whistles before noon', why: 'x' }]]); turnOn(c, w, [['k', { do: 'vote', yes: true, why: 'x' }], ['l', { do: 'vote', yes: true, why: 'x' }]]);
+ok(/nobody whistles before noon \(a custom: not enforced by the island\)/.test(A.turnPrompt(c[0], { world: w, cast: c, hour: 9 }).user), 'a custom is written into the Charter and marked as something only buds can mind');
+// repeal, the pass rule, and bedrock
+const fishLaw = w.charter.laws.find((l) => l.kind === 'protect').n;
+turnOn(c, w, [['m', { do: 'propose', law: 'repeal', n: fishLaw, why: 'x' }]]); turnOn(c, w, [['k', { do: 'vote', yes: true, why: 'x' }], ['l', { do: 'vote', yes: true, why: 'x' }]]); ok(!w.charter.laws.some((l) => l.kind === 'protect'), 'a law can be repealed by a vote');
+turnOn(c, w, [['m', { do: 'propose', law: 'passrule', rule: 'all', why: 'x' }]]); turnOn(c, w, [['k', { do: 'vote', yes: true, why: 'x' }], ['l', { do: 'vote', yes: true, why: 'x' }]]); ok(w.charter.rule === 'all', 'how votes pass can itself be changed by a vote');
+c[0].a.needs = { full: 9, cozy: 9, company: 9, purpose: 9 }; turnOn(c, w, [['m', { do: 'propose', law: 'passrule', rule: 'half', why: 'x' }]]); turnOn(c, w, [['k', { do: 'vote', yes: true, why: 'x' }], ['l', { do: 'vote', yes: false, why: 'x' }]]);
+ok(w.charter.rule === 'half' && w.decided[0].passed, 'bedrock: even under "everyone must agree", two thirds of all buds can still change the Charter');
+ok(!turnOn(c, w, [['m', { do: 'propose', law: 'tithe', n: 90, why: 'x' }]])[0].ok === false && w.proposals[0].law.amt === 50, 'a tithe can never be set above half');
+
 // what a bud is shown
 c = cast(); c[1].a.at = 'pond'; c[0].a.whisper = { text: 'be nice', used: false }; c[0].a.beliefs = ['kyle shares']; c[0].a.plan = 'bake';
 let p = A.turnPrompt(c[0], { world: w, cast: c, hour: 9 });

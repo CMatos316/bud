@@ -2683,6 +2683,16 @@ function islandFeedBox() {
   if (island.offers.length) line('Offers:', island.offers.map((o) => `${o.from}: ${o.text}${o.open ? ' (at the stall)' : ''}`).join(' · '));
   for (const gr of island.groups) line(`${gr.name}:`, `${gr.about}. Members: ${gr.members.map((m) => m.name).join(', ')}.`);
   if (island.trades) line('Trades so far:', String(island.trades));
+  // the Charter: how votes pass, the laws in force, what is being voted on, and what was just decided
+  const ch = island.charter;
+  if (ch && (ch.laws.length || island.proposals.length || island.decided.length)) {
+    box.append(el('h3', null, 'The Charter'));
+    line('Proposals pass with', ch.rule + '.');
+    for (const l of ch.laws) line(`Law ${l.n}:`, `${l.text}${l.custom ? ' (a custom: only buds can mind it)' : ''}. Proposed by ${l.by}.`);
+    for (const pr of island.proposals) line(`Being voted on (#${pr.n}, from ${pr.by}):`, `${pr.text}. ${pr.yes} yes, ${pr.no} no.`);
+    for (const dd of island.decided) line(dd.passed ? 'Passed:' : 'Did not pass:', `${dd.text} (${dd.yes} yes, ${dd.no} no; from ${dd.by})`);
+    if (island.tithed) line('Collected by the tithe so far:', String(island.tithed));
+  }
   return box;
 }
 function startActivity(bud) {
