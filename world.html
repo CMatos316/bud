@@ -265,6 +265,9 @@ body { transition: background 2s linear; }
 .composer .row { justify-content: flex-end; width: 100%; }
 .flying { position: fixed; z-index: 7; margin: 0; pointer-events: none; }
 .common { margin: 2px 0 12px; padding: 10px 12px; border-radius: 14px; background: rgba(255, 210, 90, .18); }
+.who { margin: 2px 0 12px; padding: 11px 13px; border-radius: 14px; background: rgba(123, 108, 246, .1); display: grid; gap: 5px; }
+.who p { margin: 0; font-size: 14px; line-height: 1.4; }
+.who .who-ident { font-size: 15.5px; font-weight: 600; }
 .common h3 { margin: 0 0 6px; font-size: 14px; }
 .common.common-lots { background: rgba(255, 190, 60, .28); }
 .common .chips { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -3379,6 +3382,19 @@ function renderCardBody() {
   {   // the way into its home (house.html): a room shaped like the home is from outside
     const hm = town.homes.get(d.id);
     if (hm) { const r = el('div', 'row'), a = el('a', 'btn', d.isMe ? 'Go inside your home' : `Visit ${nameOf(bud)}’s home`); a.href = `/house?of=${encodeURIComponent(d.id)}&k=${hm.kind}`; r.append(a); cardBody.append(r); }
+  }
+  {   // who it is (lib/sheet.js): its person said so, or it is a first guess until they do
+    const sh = d.sheet;
+    if (sh) {
+      const box = el('section', 'who');
+      box.append(el('p', 'who-ident', sh.identity));
+      const line = (label, text) => { if (!text) return; const p = el('p'); p.append(el('b', null, label + ' '), document.createTextNode(text)); box.append(p); };
+      line('On the island:', sh.role); line('Cares about:', sh.values.join(' · ')); line('Wants:', sh.wants); line('Would never:', sh.avoids);
+      for (const t of sh.ties) line(`With ${t.name}:`, t.how);
+      if (sh.provisional) box.append(el('p', 'muted', d.isMe ? 'This is a first guess. Only you can say who it really is.' : 'A first guess, until its person says.'));
+      cardBody.append(box);
+    }
+    if (d.isMe) { const r = el('div', 'row'), a = el('a', 'btn' + (sh && !sh.provisional ? '' : ' primary'), sh ? (sh.provisional ? `Tell ${nameOf(bud)} who it is` : `Change who ${nameOf(bud)} is`) : `Tell ${nameOf(bud)} who it is`); a.href = '/whoami'; r.append(a); cardBody.append(r); }
   }
   if (d.isMe) {
     if (!hasProfile) {

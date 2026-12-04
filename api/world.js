@@ -18,6 +18,7 @@ import { houseView, houseSet } from '../lib/house.js';
 import { gloamTalk, gloamForget } from '../lib/gloam.js';
 import { dayKey, dinnerOn } from '../js/away.js';
 import { thanksgivingHello } from '../lib/greeting.js';
+import { allSheets } from '../lib/sheet.js';
 import { waitUntil } from '@vercel/functions';
 
 const json = (data, status = 200) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } });
@@ -107,6 +108,7 @@ export async function GET(request) {
     if (granted) wardrobes.set(me, { ...(wardrobes.get(me) || {}), items: granted.items });
     const myTags = tagsOf.get(me) || [], iShare = sharing.has(me);
 
+    const sheets = await allSheets().catch((err) => { console.error('sheets failed:', err); return new Map(); });
     const list = snap.docs.map((d) => {
       const data = d.data();
       if (!data.paintSmallJpeg && fullPaint.has(d.id)) data.paintJpeg = fullPaint.get(d.id);
@@ -119,6 +121,7 @@ export async function GET(request) {
         // only the things you share, and only if you both said yes to showing them
         common: d.id !== me && iShare && sharing.has(d.id) ? inCommon(myTags, tagsOf.get(d.id) || []) : null,
         hobby: hobbyOf(d.id), hobbyLabel: HOBBY_LABEL[hobbyOf(d.id)],
+        sheet: sheets.get(d.id) || null,   // who it is (lib/sheet.js): identity, values, role, ties
         // what it brought back from Lighthouse Rock, set out on its porch
         porch: porches.get(d.id) || [],
       };

@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+/* no zooming on phones (see /js/nozoom.js) */
+html { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+</style>
+<script src="/js/nozoom.js"></script>
+<title>Who am I? · the buddie system</title>
+<link rel="icon" href="/img/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/img/favicon-32.png" sizes="32x32" type="image/png">
+<meta name="description" content="Help your bud work out who it is.">
+<meta name="theme-color" content="#FBF3E4">
+<meta name="robots" content="noindex">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@600;700;800&display=swap" rel="stylesheet">
+<style>
+:root { --ink: #1D1C2B; --soft: #6B6170; --paper: #FFFDF8; --line: #E9DFCF; --me: #1D1C2B; --bud: #FFE9B8; --accent: #C8553D; --head: 'Fredoka', 'Nunito', ui-rounded, system-ui, sans-serif; --body: 'Nunito', system-ui, sans-serif; }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; min-height: 100%; }
+body { font-family: var(--body); color: var(--ink); background: linear-gradient(180deg, #FBF3E4, #F1E3CB); min-height: 100dvh; }
+[hidden] { display: none !important; }
+#app { max-width: 520px; margin: 0 auto; min-height: 100dvh; display: flex; flex-direction: column; padding: calc(env(safe-area-inset-top, 0px) + 12px) 16px calc(env(safe-area-inset-bottom, 0px) + 16px); gap: 12px; }
+.top { display: flex; align-items: center; gap: 10px; }
+.back { width: 44px; height: 44px; flex: none; display: grid; place-items: center; border-radius: 50%; background: rgba(255,255,255,.8); color: var(--ink); text-decoration: none; }
+.back svg { width: 22px; height: 22px; }
+.top h1 { font-family: var(--head); font-weight: 700; font-size: 22px; margin: 0; }
+.top p { margin: 0; font-weight: 700; font-size: 13px; color: var(--soft); }
+.panel { background: var(--paper); border-radius: 22px; padding: 18px; box-shadow: 0 10px 28px -18px rgba(29,28,43,.5); display: grid; gap: 12px; }
+.panel h2 { font-family: var(--head); font-weight: 700; font-size: 20px; margin: 0; }
+.panel p { margin: 0; font-weight: 700; font-size: 15px; line-height: 1.45; color: var(--soft); }
+.btn { font: inherit; font-family: var(--head); font-weight: 700; font-size: 16.5px; min-height: 48px; padding: 11px 18px; border-radius: 999px; border: 0; background: var(--me); color: #fff; cursor: pointer; text-align: center; }
+.btn.quiet { background: #EFE7DA; color: var(--ink); }
+.btn.link { background: none; color: var(--soft); text-decoration: underline; min-height: 40px; font-family: var(--body); font-size: 14.5px; }
+.btn:disabled { opacity: .5; }
+.choices { display: grid; gap: 8px; }
+.choices .btn { text-align: left; border-radius: 16px; background: #F5EEE1; color: var(--ink); display: grid; gap: 2px; }
+.choices .btn small { font-family: var(--body); font-weight: 700; font-size: 13px; color: var(--soft); }
+.row { display: flex; gap: 8px; flex-wrap: wrap; }
+.row .btn { flex: 1 1 140px; }
+/* the sheet */
+.tag { display: inline-block; font-weight: 800; font-size: 12px; background: #FFE2A6; color: #5A3E00; border-radius: 999px; padding: 3px 10px; }
+.sheet dl { margin: 0; display: grid; gap: 10px; }
+.sheet dt { font-weight: 800; font-size: 12px; letter-spacing: .04em; text-transform: uppercase; color: var(--soft); }
+.sheet dd { margin: 2px 0 0; font-weight: 700; font-size: 16px; line-height: 1.4; }
+.sheet .ident { font-family: var(--head); font-weight: 600; font-size: 19px; line-height: 1.35; }
+.chipset { display: flex; flex-wrap: wrap; gap: 6px; }
+.chipset span { background: #F5EEE1; border-radius: 999px; padding: 4px 11px; font-size: 14.5px; }
+.sheet ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+/* the chat */
+#chat { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
+#log { flex: 1; min-height: 220px; overflow: auto; display: flex; flex-direction: column; gap: 8px; padding: 4px 2px; }
+.msg { max-width: 84%; padding: 10px 14px; border-radius: 18px; font-weight: 700; font-size: 16px; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; }
+.msg.bud { align-self: flex-start; background: var(--bud); border-bottom-left-radius: 6px; }
+.msg.you { align-self: flex-end; background: var(--me); color: #fff; border-bottom-right-radius: 6px; }
+.msg.wait { opacity: .6; }
+#chips { display: flex; flex-wrap: wrap; gap: 6px; }
+#chips button { font: inherit; font-weight: 800; font-size: 14.5px; min-height: 40px; padding: 8px 14px; border-radius: 999px; border: 2px solid var(--line); background: var(--paper); color: var(--ink); cursor: pointer; }
+#say { display: flex; gap: 8px; }
+#say input, .form input, .form textarea { flex: 1; min-width: 0; font: inherit; font-weight: 700; font-size: 16px; color: var(--ink); background: var(--paper); border: 2px solid var(--line); border-radius: 16px; padding: 11px 14px; }
+#say input:focus, .form input:focus, .form textarea:focus { outline: 3px solid #7B6CF6; outline-offset: 1px; }
+#count { font-weight: 800; font-size: 13px; color: var(--soft); text-align: center; }
+.form { display: grid; gap: 10px; }
+.form label { display: grid; gap: 4px; font-weight: 800; font-size: 13px; color: var(--soft); }
+.form textarea { resize: vertical; min-height: 76px; }
+.note { font-size: 13.5px !important; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="top">
+    <a class="back" href="/world" aria-label="Back to the island"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a>
+    <div><h1 id="title">Who am I?</h1><p id="sub">Your bud’s character sheet</p></div>
+  </div>
+
+  <section class="panel" id="loading"><p>Finding your bud…</p></section>
+
+  <!-- nothing yet: choose how to do it -->
+  <section class="panel" id="start" hidden>
+    <h2 id="startTitle"></h2>
+    <p>The buds are about to start living real lives on the island: jobs, friends, building things together. Each one acts from who it is, and only you can say who yours is. It takes five quick questions.</p>
+    <p>Should your bud be…</p>
+    <div class="choices" id="modes"></div>
+    <button class="btn link" id="guess" type="button">Just take a guess for me</button>
+    <p class="note">This is about your bud as a character. Everyone on the server can see it, so keep real names and private things out.</p>
+  </section>
+
+  <!-- the chat -->
+  <section id="chat" hidden>
+    <div id="count" aria-live="polite"></div>
+    <div id="log" aria-live="polite"></div>
+    <div id="chips"></div>
+    <form id="say"><input id="in" type="text" maxlength="300" enterkeyhint="send" autocomplete="off" aria-label="Your answer" placeholder="Say something…"><button class="btn" id="send">Send</button></form>
+  </section>
+
+  <!-- the sheet -->
+  <section class="panel sheet" id="sheet" hidden>
+    <div><span class="tag" id="guessTag" hidden>A first guess</span></div>
+    <dl id="sheetBody"></dl>
+    <div class="row" id="sheetBtns"></div>
+    <p class="note" id="sheetNote"></p>
+  </section>
+
+  <!-- editing by hand -->
+  <section class="panel" id="edit" hidden>
+    <h2>Change the words</h2>
+    <form class="form" id="form">
+      <label>Who it is<textarea id="fIdentity" maxlength="200" required></textarea></label>
+      <label>Cares about (up to three)<input id="fV0" maxlength="48" required><input id="fV1" maxlength="48"><input id="fV2" maxlength="48"></label>
+      <label>Wants more than anything<input id="fWants" maxlength="120"></label>
+      <label>Would never<input id="fAvoids" maxlength="120"></label>
+      <label>What it does on the island<input id="fRole" maxlength="70" required></label>
+      <div id="fTies"></div>
+      <div class="row"><button class="btn quiet" type="button" id="editCancel">Cancel</button><button class="btn" id="editSave">Save</button></div>
+    </form>
+  </section>
+</div>
+<script type="module">
+const $ = (id) => document.getElementById(id);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const VIEWS = ['loading', 'start', 'chat', 'sheet', 'edit'];
+const show = (id) => { for (const v of VIEWS) $(v).hidden = v !== id; };
+async function call(body) {
+  const res = await fetch('/api/interview', { method: 'POST', credentials: 'same-origin', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  if (res.status === 401) { location.href = '/api/auth/login?next=' + encodeURIComponent('/whoami'); await new Promise(() => {}); }
+  let data = {}; try { data = await res.json(); } catch (e) {}
+  if (!res.ok) throw Object.assign(new Error(data.say || data.error || `error ${res.status}`), { status: res.status, data });
+  return data;
+}
+const MODE_HELP = { fiction: ['A made-up character', 'You invent who it is.'], mirror: ['A little version of me', 'It takes after you.'], both: ['A bit of both', 'Part you, part invented.'] };
+let name = 'your bud', sheet = null, mode = 'both', history = [], busy = false;
+
+/* ---------- the sheet ---------- */
+function drawSheet() {
+  const b = $('sheetBody'); b.textContent = '';
+  const add = (label, node) => { b.append(el('dt', null, label)); const dd = el('dd'); dd.append(node); b.append(dd); return dd; };
+  add('Who it is', document.createTextNode(sheet.identity)).className = 'ident';
+  if (sheet.values.length) { const c = el('div', 'chipset'); for (const v of sheet.values) c.append(el('span', null, v)); add('Cares about', c); }
+  if (sheet.wants) add('Wants more than anything', document.createTextNode(sheet.wants));
+  if (sheet.avoids) add('Would never', document.createTextNode(sheet.avoids));
+  add('On the island', document.createTextNode(sheet.role));
+  if (sheet.ties.length) { const ul = el('ul'); for (const t of sheet.ties) { const li = el('li'); li.append(el('strong', null, t.name), document.createTextNode(': ' + t.how)); ul.append(li); } add('With other buds', ul); }
+  $('guessTag').hidden = !sheet.provisional;
+  $('title').textContent = `Who ${name} is`;
+  const btns = $('sheetBtns'); btns.textContent = '';
+  const btn = (label, cls, run) => { const x = el('button', 'btn ' + cls, label); x.type = 'button'; x.addEventListener('click', run); btns.append(x); };
+  if (sheet.provisional) btn('That’s right', '', async () => { try { sheet = (await call({ action: 'who-save', sheet })).sheet; drawSheet(); } catch (e) { $('sheetNote').textContent = `That didn’t save: ${e.message}`; } });
+  btn(sheet.provisional ? 'Talk it through instead' : 'Talk it through again', 'quiet', () => { $('startTitle').textContent = `Start over with ${name}?`; show('start'); });
+  btn('Change the words', 'quiet', openEdit);
+  $('sheetNote').textContent = sheet.provisional ? `${name} guessed this by itself. Say it’s right, fix it, or talk it through.` : 'Everyone on the server can see this on your bud’s card. You can change it any time.';
+  show('sheet');
+}
+
+/* ---------- editing by hand ---------- */
+function openEdit() {
+  $('fIdentity').value = sheet.identity; [0, 1, 2].forEach((i) => { $('fV' + i).value = sheet.values[i] || ''; });
+  $('fWants').value = sheet.wants; $('fAvoids').value = sheet.avoids; $('fRole').value = sheet.role;
+  const t = $('fTies'); t.textContent = '';
+  for (const tie of sheet.ties) { const l = el('label', null, `With ${tie.name} (leave empty to remove)`), i = el('input'); i.maxLength = 90; i.value = tie.how; i.dataset.id = tie.id; l.append(i); t.append(l); }
+  show('edit');
+}
+$('editCancel').addEventListener('click', () => show('sheet'));
+$('form').addEventListener('submit', async (e) => {
+  e.preventDefault(); $('editSave').disabled = true;
+  const next = { mode: sheet.mode, identity: $('fIdentity').value, values: [0, 1, 2].map((i) => $('fV' + i).value), wants: $('fWants').value, avoids: $('fAvoids').value, role: $('fRole').value, ties: [...$('fTies').querySelectorAll('input')].map((i) => ({ id: i.dataset.id, how: i.value })) };
+  try { sheet = (await call({ action: 'who-save', sheet: next })).sheet; drawSheet(); } catch (err) { alertLine(err.message); }
+  $('editSave').disabled = false;
+});
+const alertLine = (text) => { $('sheetNote').textContent = text; show('sheet'); };
+
+/* ---------- the chat ---------- */
+const log = $('log');
+function bubble(who, text, wait = false) { const m = el('div', `msg ${who}${wait ? ' wait' : ''}`, text); log.append(m); log.scrollTop = log.scrollHeight; return m; }
+function setChips(list) { const c = $('chips'); c.textContent = ''; for (const t of list || []) { const b = el('button', null, t); b.type = 'button'; b.addEventListener('click', () => answer(t)); c.append(b); } }
+async function turn() {
+  busy = true; $('send').disabled = true; setChips([]); const wait = bubble('bud', '…', true);
+  try {
+    const r = await call({ action: 'who-turn', mode, history });
+    wait.remove(); bubble('bud', r.say); history.push({ role: 'bud', text: r.say });
+    $('count').textContent = r.done ? 'All done' : `Question ${r.asked} of ${r.of}`;
+    if (r.done) return finish();
+    setChips(r.chips);
+  } catch (e) { wait.textContent = e.message; wait.classList.remove('wait'); if (e.status !== 429) { const again = el('button', null, 'Try again'); again.type = 'button'; again.addEventListener('click', () => { wait.remove(); turn(); }); $('chips').append(again); } }
+  busy = false; $('send').disabled = false;
+}
+function answer(text) { text = String(text).trim(); if (!text || busy) return; bubble('you', text); history.push({ role: 'you', text }); $('in').value = ''; turn(); }
+$('say').addEventListener('submit', (e) => { e.preventDefault(); answer($('in').value); });
+async function finish() {
+  $('say').hidden = true; const wait = bubble('bud', 'writing it all down…', true);
+  try { const r = await call({ action: 'who-finish', mode, history }); sheet = r.sheet; drawSheet(); }
+  catch (e) { wait.textContent = e.message; wait.classList.remove('wait'); const again = el('button', null, 'Try again'); again.type = 'button'; again.addEventListener('click', () => { wait.remove(); setChips([]); finish(); }); $('chips').append(again); }
+}
+function startChat(m) { mode = m; history = []; log.textContent = ''; $('say').hidden = false; $('count').textContent = ''; show('chat'); turn(); }
+
+/* ---------- start ---------- */
+for (const [k, [label, help]] of Object.entries(MODE_HELP)) { const b = el('button', 'btn'); b.type = 'button'; b.append(document.createTextNode(label), el('small', null, help)); b.addEventListener('click', () => startChat(k)); $('modes').append(b); }
+$('guess').addEventListener('click', async () => { $('guess').disabled = true; $('guess').textContent = 'Thinking…'; try { sheet = (await call({ action: 'who-draft' })).sheet; drawSheet(); } catch (e) { $('guess').textContent = e.message; } $('guess').disabled = false; });
+try {
+  const r = await call({ action: 'who-get' }); name = r.name || name; sheet = r.sheet;
+  $('sub').textContent = `${name}’s character sheet`;
+  if (sheet) drawSheet(); else { $('startTitle').textContent = `${name} doesn’t know who it is yet`; show('start'); }
+} catch (e) {
+  $('loading').firstElementChild.textContent = e.status === 409 ? 'Make your bud first, then come back.' : `Something went wrong (${e.message}).`;
+}
+window.__who = { get sheet() { return sheet; }, get history() { return history; } };
+</script>
+</body>
+</html>

@@ -6,6 +6,8 @@ import { db, refs, Timestamp } from '../lib/firebase.js';
 import { budPersona, nextLine, writeProfile, validHistory, nextTopic } from '../lib/interview.js';
 import { cleanTags, noteWishes, TOPICS } from '../lib/interests.js';
 import { waitUntil } from '@vercel/functions';
+import { GUILD_ID } from '../lib/discord.js';
+import { MODES, whoTurn, writeSheet, draftSheet, editSheet, getSheet } from '../lib/sheet.js';
 
 const json = (data, status = 200) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } });
 const DAILY_CALLS = 80;   // plenty for a couple of chats a day, and keeps the AI bill tiny
@@ -32,6 +34,7 @@ export async function POST(request) {
   const { action, history = [] } = body || {};
   const more = !!body?.more;
   const asked = Array.isArray(body?.asked) ? body.asked.filter((t) => TOPICS.some((x) => x.id === t)).slice(0, 12) : [];
+  if (typeof action === 'string' && action.startsWith('who-')) return who(session, action, body, history);
   if (!['turn', 'finish'].includes(action) || !validHistory(history)) return json({ error: 'bad chat' }, 400);
 
   try {
@@ -76,3 +79,34 @@ export async function POST(request) {
   }
 }
 
+
+// "who am i?": the bud's character sheet (lib/sheet.js), talked through with its own person.
+// POST { action: 'who-get' } | { action: 'who-draft' } | { action: 'who-turn' | 'who-finish', mode, history } | { action: 'who-save', sheet }
+async function who(session, action, body, history) {
+  if (!['who-get', 'who-draft', 'who-turn', 'who-finish', 'who-save'].includes(action)) return json({ error: 'bad request' }, 400);
+  const me = session.id, mode = MODES[body?.mode] ? body.mode : 'both';
+  try {
+    const budSnap = await refs.bud(me).get();
+    if (!budSnap.exists) return json({ error: 'make your bud first' }, 409);
+    const bud = budSnap.data(), name = bud.nickname || bud.trueName;
+    if (action === 'who-get') return json({ name, sheet: await getSheet(me), modes: MODES });
+    const all = await db().collection('guilds').doc(GUILD_ID).collection('buds').select('trueName', 'nickname').limit(200).get();
+    const others = all.docs.filter((d) => d.id !== me).map((d) => ({ id: d.id, name: String(d.get('nickname') || d.get('trueName') || '').slice(0, 24) })).filter((o) => o.name);
+    if (action === 'who-save') { const r = await editSheet(me, { ...body?.sheet, mode: body?.sheet?.mode || mode }, others); return json(r, r.status || 200); }
+    if ((action === 'who-turn' || action === 'who-finish') && !validHistory(history)) return json({ error: 'bad chat' }, 400);
+    if (!(await spend(me))) return json({ error: 'tired', say: 'i’m all talked out for today… let’s chat more tomorrow?' }, 429);
+    const persona = budPersona(bud, me, { fresh: false });
+    if (action === 'who-turn') return json(await whoTurn(persona, history, { mode, others }));
+    if (action === 'who-finish') {
+      if (history.filter((m) => m.role === 'you').length < 2) return json({ error: 'tell me a bit more first' }, 400);
+      return json({ name, sheet: await writeSheet(me, persona, history, { mode, others }) });
+    }
+    // a first guess; only uses what they're into if they agreed to show that on the island
+    const prof = await refs.profile(me).get(), p = prof.exists && prof.get('shareInterests') !== false ? prof.data() : null;
+    return json({ name, sheet: await draftSheet(me, persona, { profile: p, others }) });
+  } catch (err) {
+    if (err.code === 'no-key') return json({ error: 'no-voice', say: 'i can’t really talk yet… my voice isn’t set up. ask whoever made this place!' }, 503);
+    console.error('who-am-i failed:', err);
+    return json({ error: 'hiccup', say: 'hm, i got a little tongue-tied. say that again?' }, 502);
+  }
+}

@@ -8,6 +8,23 @@ import { sendQuestions } from '../../lib/questions.js';
 import { publishIssue } from '../../lib/newsletter.js';
 import { removeHangoutData } from '../../lib/upkeep.js';
 import { retagProfiles } from '../../lib/interests.js';
+import { refs } from '../../lib/firebase.js';
+import { allSheets, draftSheet } from '../../lib/sheet.js';
+import { budPersona } from '../../lib/interview.js';
+
+// Buds whose person hasn't said who they are yet get a first guess at a character sheet (marked provisional), a few a
+// day, so nobody is left out when the island comes alive. A person's own chat or edit always replaces it.
+async function draftMissing(limit = 6) {
+  const [buds, sheets] = await Promise.all([db().collection('guilds').doc(GUILD_ID).collection('buds').select('trueName', 'nickname', 'eyeStyle').limit(200).get(), allSheets()]);
+  const others = buds.docs.map((d) => ({ id: d.id, name: String(d.get('nickname') || d.get('trueName') || '') })).filter((o) => o.name);
+  let n = 0;
+  for (const d of buds.docs) {
+    if (n >= limit) break; if (sheets.get(d.id)) continue;
+    const prof = await refs.profile(d.id).get(), p = prof.exists && prof.get('shareInterests') !== false ? prof.data() : null;
+    await draftSheet(d.id, budPersona(d.data(), d.id, { fresh: false }), { profile: p, others: others.filter((o) => o.id !== d.id) }); n++;
+  }
+  return n;
+}
 
 export async function GET(request) {
   const secret = (process.env.CRON_SECRET || '').trim();
@@ -25,6 +42,7 @@ export async function GET(request) {
     const upkeep = {
       hangoutCleared: await removeHangoutData().catch((err) => { console.error('hangout cleanup failed:', err); return -1; }),
       retagged: await retagProfiles().catch((err) => { console.error('retagging failed:', err); return -1; }),
+      sheetsDrafted: await draftMissing().catch((err) => { console.error('sheet drafts failed:', err); return -1; }),
     };
     // Sundays: this week's Island Times in #buds
     const news = new Date().getUTCDay() === 0 ? await publishIssue().catch((err) => { console.error('newsletter failed:', err); return { published: false }; }) : null;
