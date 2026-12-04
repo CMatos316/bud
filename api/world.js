@@ -19,6 +19,7 @@ import { gloamTalk, gloamForget } from '../lib/gloam.js';
 import { dayKey, dinnerOn } from '../js/away.js';
 import { thanksgivingHello } from '../lib/greeting.js';
 import { allSheets } from '../lib/sheet.js';
+import { agentsView, whisper } from '../lib/agents.js';
 import { waitUntil } from '@vercel/functions';
 
 const json = (data, status = 200) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } });
@@ -33,6 +34,8 @@ export async function GET(request) {
   if (!session) return json({ error: 'sign in first' }, 401);
   try {
     const me = session.id;
+    // just the living island's latest (the page asks every few minutes)
+    if (new URL(request.url).searchParams.get('island') === '1') return json({ island: await agentsView(me) });
     // a one-off hello from Bud to the server (lib/greeting.js)
     if (new URL(request.url).searchParams.get('greet') === 'thanksgiving') { const r = await thanksgivingHello(me); return json(r, r.status || 200); }
     // Lighthouse Rock (/far) only needs your own bud and what you've done there
@@ -186,6 +189,8 @@ export async function GET(request) {
         found: granted?.found || [],
       },
       buds: list,
+      // the living island (lib/agents.js): where each bud is, what it just did and said, and what just happened
+      island: await agentsView(me).catch((err) => { console.error('agents view failed:', err); return null; }),
       town,
       // the friendship tree: which buds are friends (as bud ids; the island shows bud names), newest last
       friendships: allFriends.docs.map((f) => ({ a: f.get('members')[0], b: f.get('members')[1], since: f.get('since')?.toMillis() ?? 0 }))
@@ -222,6 +227,11 @@ export async function POST(request) {
     catch (err) { if (err.expose) return json({ error: err.message }, err.status); console.error('house failed:', err); return json({ error: 'could not save that' }, 500); }
   }
   // something done on Lighthouse Rock: a find picked up, a hello to the keeper
+  // a whisper to your own bud: one a day, and every one is logged (lib/agents.js)
+  if (body?.whisper !== undefined) {
+    try { const r = await whisper(session.id, body.whisper); return json(r, r.status || 200); }
+    catch (err) { console.error('whisper failed:', err); return json({ error: 'could not save that' }, 500); }
+  }
   if (body?.away) {
     try {
       const r = body.away.do === 'say' ? await gloamTalk(session.id, body.away) : body.away.do === 'forget' ? await gloamForget(session.id) : body.away.do === 'toast' ? await dinnerToast(session.id, body.away.text) : await awayAct(session.id, body.away);

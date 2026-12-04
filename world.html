@@ -265,7 +265,18 @@ body { transition: background 2s linear; }
 .composer .row { justify-content: flex-end; width: 100%; }
 .flying { position: fixed; z-index: 7; margin: 0; pointer-events: none; }
 .common { margin: 2px 0 12px; padding: 10px 12px; border-radius: 14px; background: rgba(255, 210, 90, .18); }
-.who { margin: 2px 0 12px; padding: 11px 13px; border-radius: 14px; background: rgba(123, 108, 246, .1); display: grid; gap: 5px; }
+.who { margin: 2px 0 12px; padding: 11px 13px; border-radius: 14px; background: rgba(123, 108, 246, .1); display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; overflow-wrap: anywhere; }
+.now { margin: 2px 0 12px; padding: 11px 13px; border-radius: 14px; background: rgba(90, 170, 120, .13); display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; overflow-wrap: anywhere; }
+.now h3 { margin: 0; font-size: 13px; font-weight: 600; letter-spacing: .02em; text-transform: uppercase; color: var(--muted); }
+.now p { margin: 0; font-size: 14px; line-height: 1.4; }
+.now .now-say { font-size: 15.5px; font-weight: 600; }
+.now details { font-size: 14px; } .now summary { cursor: pointer; font-weight: 600; padding: 2px 0; } .now ul { margin: 4px 0 0; padding-left: 18px; display: grid; gap: 3px; }
+.needs { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 5px 12px; }
+.need { display: grid; grid-template-columns: 62px minmax(0, 1fr); align-items: center; gap: 6px; font-size: 12.5px; }
+.need span { height: 8px; border-radius: 4px; background: rgba(127,127,160,.2); overflow: hidden; }
+.need i { display: block; height: 100%; border-radius: 4px; background: #5AAA78; }
+.need.low i { background: #E0884A; }
+.whisper form { display: flex; gap: 6px; } .whisper input { flex: 1; min-width: 0; font: inherit; font-size: 15px; padding: 8px 12px; border-radius: 999px; border: 1px solid rgba(127,127,160,.4); background: rgba(255,255,255,.7); color: inherit; }
 .who p { margin: 0; font-size: 14px; line-height: 1.4; }
 .who .who-ident { font-size: 15.5px; font-weight: 600; }
 .common h3 { margin: 0 0 6px; font-size: 14px; }
@@ -1285,7 +1296,7 @@ function dinnerTick(dt) {
 function townTick(dt) {
   if (!town.group) return;
   for (const l of town.lit) l.mat.emissiveIntensity = l.day + (l.night - l.day) * NIGHT;
-  ferryTick(dt); dinnerTick(dt);
+  ferryTick(dt); dinnerTick(dt); islandTick(dt);
   for (const u of town.homes.values()) {
     if (!u.bounce) continue;
     u.bounce = Math.max(0, u.bounce - dt * 2.2);
@@ -2454,7 +2465,11 @@ function updateBud(bud, dt) {
       bud.look = other && Math.random() < 0.6 ? other : { x: bud.x + rand(-4, 4), z: bud.z + rand(-4, 4), y: rand(0, 2) };
       bud.lookUntil = T + rand(1, 2.6);
     }
-    if (bud.timer <= 0 && !bud.held) {
+    if (bud.timer <= 0 && !bud.held && bud.agent && agentSpot(bud)) {   // a bud living its own life stays around wherever it has gone (lib/agents.js)
+      const at = agentSpot(bud), far = Math.hypot(bud.x - at.x, bud.z - at.z) > 4.5;
+      bud.target = freeSpot(1.3, at, far ? 1.8 : 2.6) || { x: at.x, z: at.z }; bud.state = 'walk'; bud.look = null; bud.rush = far;
+      if (!far && bud.agent.sleepy && Math.random() < 0.3) say(bud, 'zzz', 1600);
+    } else if (bud.timer <= 0 && !bud.held) {
       if (!(Math.random() < 0.5 && startActivity(bud))) {
         bud.target = freeSpot(1.6, Math.random() < 0.6 ? bud : null, Math.random() < 0.6 ? rand(3, 7) : WALK_R);
         bud.state = 'walk'; bud.look = null;
@@ -2552,6 +2567,81 @@ const ACTS = ['clouds', 'nap', 'explore', 'flowers', 'hop', 'tag', 'fire', 'koi'
 const HOBBY_ACT = { clouds: 'clouds', stargazing: 'clouds', explore: 'explore', pebbles: 'explore', flowers: 'flowers', hopping: 'hop', naps: 'nap', races: 'tag' };
 const busy = (b) => !b.placed || b.held || b.pose || b.rush || b.state === 'drop' || b.state === 'act' || b.state === 'greet';
 
+/* ---------------- the living island (lib/agents.js) ----------------
+   The server runs a turn every half hour: each bud with a character sheet chooses what to do, and the island decides what
+   happened. Here that shows as where each bud hangs about, what it says out loud now and then, and a "right now" on its
+   card. Buds without a sheet yet carry on as before. */
+let island = null, islandSayAt = 12;
+const PLACE_NAMES = { home: 'at home', square: 'in the square', pond: 'at the pond', well: 'in the garden by the well', tree: 'at the big tree', dock: 'at the dock', board: 'at the notice board' };
+const NEED_NAMES = { full: 'Full', cozy: 'Cozy', company: 'Company', purpose: 'Purpose' };
+const GOOD_ICONS = { fish: '🐟', berries: '🫐', wood: '🪵', glow: '✨', stone: '🪨' };
+function agentSpot(bud) {
+  if (!TOWN) return null;
+  const at = bud.agent.at, s = TOWN.sites;
+  if (at === 'home') { const h = TOWN.homes.find((x) => x.id === bud.data.id && !x.gone); return h ? { x: h.lane.x0, z: h.lane.z0 } : { x: 0, z: 0 }; }
+  if (at === 'pond') return { x: s.pond.x, z: s.pond.z + s.pond.r + 1.2 };
+  if (at === 'well') return { x: s.well.x, z: s.well.z + 1.6 };
+  if (at === 'tree') return { x: s.tree.x, z: s.tree.z + 2.2 };
+  if (at === 'board') return { x: s.board.x, z: s.board.z + 1.6 };
+  if (at === 'dock') return { x: 0, z: WALK_R - 2.2 };
+  return { x: 0, z: 2.6 };   // the square, by the fire
+}
+function setIsland(next) {
+  island = next || null;
+  for (const b of buds) { const was = b.agent && b.agent.at; b.agent = island && island.agents[b.data.id] || null; if (b.agent && was && was !== b.agent.at && b.state === 'idle') b.timer = 0; }
+  if (cardBud && !cardList) renderCardBody();
+}
+async function refreshIsland() { try { const r = await fetch('/api/world?island=1', { credentials: 'same-origin', cache: 'no-store' }); if (r.ok) setIsland((await r.json()).island); } catch (e) { /* next time */ } }
+// now and then one of them says its line out loud
+function islandTick(dt) {
+  if (!island || dinner.stage) return;
+  islandSayAt -= dt; if (islandSayAt > 0) return; islandSayAt = rand(7, 14);
+  const talkers = buds.filter((b) => b.agent && b.agent.say && !b.gameHidden && b.state !== 'act' && T > (b.saidAt || 0) + 60);
+  if (talkers.length) { const b = pick(talkers); b.saidAt = T; say(b, b.agent.say, 3600); }
+}
+const ago = (ms) => { const m = Math.max(0, Math.round((Date.now() - ms) / 60e3)); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : `${Math.round(m / 60)} h ago`; };
+// "right now" on a bud's card: where it is, what it did and why, how it feels, what it carries, what it has come to think
+function agentBox(bud) {
+  const a = bud.agent; if (!a) return null;
+  const box = el('section', 'now'), d = bud.data;
+  box.append(el('h3', null, a.sleepy ? 'Right now · sleepy' : 'Right now'));
+  const p = el('p', 'now-did'); p.append(el('b', null, `${PLACE_NAMES[a.at] || a.at}: `), document.createTextNode(a.doing || '…')); box.append(p);
+  if (a.say) box.append(el('p', 'now-say', `“${a.say}”`));
+  if (a.why) box.append(el('p', 'muted', `Why: ${a.why}`));
+  const needs = el('div', 'needs');
+  for (const [k, label] of Object.entries(NEED_NAMES)) { const v = a.needs[k] ?? 0, row = el('div', 'need' + (v < 2 ? ' low' : '')), bar = el('i'); bar.style.width = `${Math.round(v * 10)}%`; const track = el('span'); track.append(bar); row.append(el('b', null, label), track); row.setAttribute('aria-label', `${label} ${Math.round(v)} out of 10`); needs.append(row); }
+  box.append(needs);
+  const bag = Object.entries(a.bag).filter(([, n]) => n > 0);
+  box.append(el('p', 'muted', bag.length ? `Carrying: ${bag.map(([k, n]) => `${GOOD_ICONS[k] || ''} ${n} ${k}`).join(' · ')}` : 'Carrying nothing.'));
+  if (a.plan) { const pl = el('p'); pl.append(el('b', null, 'Today’s plan: '), document.createTextNode(a.plan)); box.append(pl); }
+  if (a.beliefs.length) { const det = el('details'), ul = el('ul'); det.append(el('summary', null, `What ${nameOf(bud)} has come to think`)); for (const t of a.beliefs) ul.append(el('li', null, t)); det.append(ul); box.append(det); }
+  if (a.lately.length) { const det = el('details'), ul = el('ul'); det.append(el('summary', null, 'Lately')); for (const t of a.lately.slice().reverse()) ul.append(el('li', null, t.replace(/^You /, `${nameOf(bud)} `).replace(/ You said:/, ' Said:'))); det.append(ul); box.append(det); }
+  if (d.isMe) {   // one whisper a day; the bud may or may not listen, and every whisper is logged
+    const w = a.whisper, today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' }), sent = w && w.day === today;
+    const wrap = el('div', 'whisper');
+    if (sent) wrap.append(el('p', 'muted', `You whispered: “${w.text}”. ${w.used ? `${nameOf(bud)} then ${w.did || 'carried on'}.` : `${nameOf(bud)} will hear it on its next turn.`} One whisper a day.`));
+    else {
+      const form = el('form'), input = el('input'), go = el('button', 'btn', 'Whisper'); input.type = 'text'; input.maxLength = 140; input.placeholder = `Whisper to ${nameOf(bud)}…`; input.setAttribute('aria-label', 'A whisper to your bud'); go.type = 'submit';
+      form.append(input, go); wrap.append(form, el('p', 'muted', 'One a day. It may or may not listen. Whispers are kept in a log.'));
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault(); const text = input.value.trim(); if (!text) return; go.disabled = true;
+        try { const r = await fetch('/api/world', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ whisper: text }) }), j = await r.json(); if (!r.ok) throw new Error(j.error || 'that didn’t send'); a.whisper = j.whisper; S.play('pop', { gain: 0.5 }); say(bud, '…?', 1400); renderCardBody(); }
+        catch (err) { go.disabled = false; wrap.lastChild.textContent = `${err.message}.`; }
+      });
+    }
+    box.append(wrap);
+  }
+  return box;
+}
+// "lately on the island": the last things that happened, at the top of the list of all buds
+function islandFeedBox() {
+  if (!island || !island.feed.length) return null;
+  const box = el('section', 'diary'), ul = el('ul');
+  box.append(el('h3', null, `Lately on the island · turn ${island.turn}, ${ago(island.at)}`));
+  for (const f of island.feed.slice(0, 10)) { const li = el('li'), t = el('span'); t.append(el('b', null, f.name), document.createTextNode(` ${f.text}.${f.say ? ` “${f.say}”` : ''}`)); li.append(el('span', 'ico', f.ok ? '•' : '×'), t, el('span', 'when', f.why ? `because: ${f.why}` : '')); ul.append(li); }
+  box.append(ul, el('p', 'muted', `Left to gather: ${Object.entries(island.stock).map(([k, n]) => `${GOOD_ICONS[k] || ''} ${Math.floor(n)} ${k}`).join(' · ')}`));
+  return box;
+}
 function startActivity(bud) {
   const fav = HOBBY_ACT[bud.data.hobby];
   const wetOut = Math.max(wx.rain, wx.snow);
@@ -3394,6 +3484,7 @@ function renderCardBody() {
       if (sh.provisional) box.append(el('p', 'muted', d.isMe ? 'This is a first guess. Only you can say who it really is.' : 'A first guess, until its person says.'));
       cardBody.append(box);
     }
+    { const now = agentBox(bud); if (now) cardBody.append(now); }
     if (d.isMe) { const r = el('div', 'row'), a = el('a', 'btn' + (sh && !sh.provisional ? '' : ' primary'), sh ? (sh.provisional ? `Tell ${nameOf(bud)} who it is` : `Change who ${nameOf(bud)} is`) : `Tell ${nameOf(bud)} who it is`); a.href = '/whoami'; r.append(a); cardBody.append(r); }
   }
   if (d.isMe) {
@@ -4816,6 +4907,7 @@ function renderBudsList() {
   document.getElementById('cardName').textContent = 'Buds on the island';
   document.getElementById('cardSub').textContent = `${buds.length} ${buds.length === 1 ? 'lives' : 'live'} here` + (myBud() ? ` · ${friends ? `${friends} ${friends === 1 ? 'is your friend' : 'are your friends'}` : 'no friends yet'}` : '');
   cardBody.textContent = '';
+  { const feed = islandFeedBox(); if (feed) cardBody.append(feed); }
   const seg = el('div', 'seg'); seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', 'Which buds');
   for (const [id, label] of [['all', `Everyone (${buds.length})`], ['friends', `Friends (${friends})`]]) {
     const b = el('button', null, label); b.type = 'button'; b.setAttribute('aria-pressed', String(budsTab === id));
@@ -5229,6 +5321,7 @@ function showCenter(title, text, linkText, href = '/') {
   if (TOWN) for (const bud of buds) setPorch(bud.data.id, bud.data.porch);
   // back from the Rock: your bud is just off the ferry, at the head of the dock
   dinnerStart();
+  setIsland(world.island); setInterval(refreshIsland, 5 * 60e3);
   if (FROM_FAR && mine && TOWN && !dinner.stage) {
     mine.x = 0.3; mine.z = WALK_R - 1; mine.heading = Math.PI; mine.timer = 4;
     setTimeout(() => { focusOn(mine, 5, distFor(9)); mine.happyUntil = T + 2; mine.syv -= 0.14; mine.lookCameraUntil = T + 4; say(mine, pick(['we’re back!', 'home again!', 'what a trip!']), 2000); }, 900);

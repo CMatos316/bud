@@ -11,6 +11,7 @@ import { retagProfiles } from '../../lib/interests.js';
 import { refs } from '../../lib/firebase.js';
 import { allSheets, draftSheet } from '../../lib/sheet.js';
 import { budPersona } from '../../lib/interview.js';
+import { runTurn } from '../../lib/agents.js';
 
 // Buds whose person hasn't said who they are yet get a first guess at a character sheet (marked provisional), a few a
 // day, so nobody is left out when the island comes alive. A person's own chat or edit always replaces it.
@@ -26,9 +27,18 @@ async function draftMissing(limit = 6) {
   return n;
 }
 
+export const maxDuration = 60;   // a turn of the island waits on one model call per bud
+
 export async function GET(request) {
   const secret = (process.env.CRON_SECRET || '').trim();
   if (secret && request.headers.get('authorization') !== `Bearer ${secret}`) return new Response('nope', { status: 401 });
+  // every half hour: one turn of the living island (lib/agents.js). It keeps its own clock, so extra calls do nothing.
+  if (new URL(request.url).searchParams.get('turn') === '1') {
+    try {
+      const drafted = await draftMissing(3).catch((err) => { console.error('sheet drafts failed:', err); return -1; });   // newcomers join within the hour
+      return Response.json({ ...(await runTurn()), drafted });
+    } catch (err) { console.error('island turn failed:', err); return Response.json({ ran: false, error: 'failed' }, { status: 500 }); }
+  }
   try {
     const lock = db().collection('guilds').doc(GUILD_ID).collection('meta').doc('nudge');
     const free = await db().runTransaction(async (tx) => {
