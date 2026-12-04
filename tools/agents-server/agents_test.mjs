@@ -120,4 +120,34 @@ r = await A.runTurn({ now: noon + 24 * 3600e3 }); v = await A.agentsView('k');
 ok(r.reflected === 2 && AI.calls.some((q) => q.model === A.DEEP && q.tool.name === 'reflect') && Object.values(v.agents).some((a) => a.plan === 'bake for kyle' && a.beliefs[0] === 'kyle is at the pond a lot'), 'the first turn of a new day starts with every bud reflecting, on the deeper model');
 // the budget
 process.env.AGENT_BUDGET_USD = '0.000001'; r = await A.runTurn({ now: noon + 24 * 3600e3 + A.TURN_MS }); ok(!r.ran && /budget/.test(r.why), 'once the month’s budget is spent, turns stop: ' + r.why); delete process.env.AGENT_BUDGET_USD;
+
+// the weekend poll and the week's experiment
+const X = await import('../../lib/experiments.js'), D = await import('../royal-server/fakediscord.mjs');
+const sat = Date.parse('2026-12-12T15:30:00Z'), mon = Date.parse('2026-12-14T13:30:00Z'), rem = (a, t, text) => a.memory.push({ t, text });
+c = three(); w = A.newWorld(); w.turn = 50; w.store = { fish: 6 }; w.built = { storehouse: 1, lamp: 2 }; let n0 = D.posted.length;
+r = await X.experimentsTick(w, c, sat - 3600e3, { remember: rem }); ok(!r.posted && D.posted.length === n0, 'no poll before 10am on Saturday');
+r = await X.experimentsTick(w, c, sat, { remember: rem }); const pm = D.posted.at(-1);
+ok(r.posted && pm.path === '/channels/C/messages' && pm.body.poll.answers.length === 4 && pm.body.poll.answers.every((x) => x.poll_media.text.length <= 55) && pm.body.poll.duration === 44 && pm.body.allowed_mentions.parse.length === 0 && w.poll.options.at(-1) === 'rest', 'on Saturday Bud posts a four-way poll in #buds, pinging nobody, with "leave them be" always an option');
+await X.experimentsTick(w, c, sat + 3600e3, { remember: rem }); ok(D.posted.length === n0 + 1, 'only one poll a week');
+ok(Object.values(X.EXPERIMENTS).every((e) => e.title.length <= 55 && e.expect), 'every experiment has a title short enough for a poll and something we expect to see');
+w.poll.options = ['storm', 'lean', 'quiet', 'rest']; D.setPollCounts([{ id: 1, count: 3 }, { id: 2, count: 1 }]);
+r = await X.experimentsTick(w, c, mon, { remember: rem, rand: () => 0 });
+ok(r.started === 'storm' && w.exp.id === 'storm' && w.store.fish === 3 && !w.built.lamp && /Nobody was hurt/.test(c[0].a.memory.at(-1).text) && /A storm.*3 of 4 votes/.test(D.posted.at(-1).body.content) && w.poll.counted, 'on Monday the winner starts: the storm halves the store, puts the lamps out, every bud is told, and Bud announces it');
+ok((await X.experimentsTick(w, c, mon + 3600e3, { remember: rem })).started === undefined, 'and it is only counted once');
+const m0 = X.measure(w, c); ok(m0.buds === 3 && m0.store === 3 && m0.laws === 0 && m0.gini === 0, 'the island is measured in a few numbers for the before and after');
+// what each ongoing experiment changes
+const withExp = (id, extra = {}) => { const ww = A.newWorld(); ww.turn = 60; ww.lastTurnAt = mon; ww.exp = { id, until: mon + 7 * 864e5, ...extra }; return ww; };
+c = three(); w = withExp('lean'); w.stock.fish = 0; turnOn(c, w, []); turnOn(c, w, []); ok(w.stock.fish === 1 && A.expOf(w) === 'lean', 'a lean week: things grow back half as fast');
+w = withExp('plenty'); w.stock.fish = 0; turnOn(c, w, []); ok(w.stock.fish === 2, 'a week of plenty: twice as fast');
+w = withExp('quiet'); c[0].a.at = c[1].a.at = 'pond'; feed = turnOn(c, w, [['m', { do: 'talk', to: 'Kyle', say: 'hello', why: 'x' }], ['k', { do: 'gather', say: 'fish!', why: 'x' }]]); ok(!feed[0].ok && /nobody can speak/.test(feed[0].text) && feed[1].say === '', 'a quiet week: nobody speaks, whatever they try');
+w = withExp('decree'); w.built.storehouse = 1; for (let i = 0; i < 3; i++) turnOn(c, w, [['k', { do: 'gather', why: 'x' }]]); ok(w.store.fish === 2 && w.charter.laws.length === 0, 'a decree: 40% goes to the storehouse though no law says so');
+w = withExp('lean'); w.exp.until = mon - 1; ok(A.expOf(w) === null, 'an experiment stops by itself after its week');
+ok(/This week on the island: a quiet week/.test(A.turnPrompt(c[0], { world: withExp('quiet'), cast: c, hour: 9 }).user), 'buds are told what is different this week');
+// a whole turn under an experiment: who thinks on which model, and what is written down for later
+const wref = F.db().collection('guilds').doc('G').collection('meta').doc('agentWorld'), cur = (await wref.get()).data();
+const tue = Date.parse('2026-12-15T17:00:00Z'); await wref.set({ ...cur, lastTurnAt: 0, reflected: '2026-12-15', exp: { id: 'minds', key: 'k', until: tue + 864e5, minds: ['m'] }, bill: { month: '', usd: 0, calls: 0 } });
+AI.queue.push({ do: 'rest', why: 'x' }, { do: 'rest', why: 'x' }); const before = AI.calls.length; r = await A.runTurn({ now: tue });
+const models = AI.calls.slice(before).map((q) => q.model).sort().join();
+const logDoc = (await F.db().collection('guilds').doc('G').collection('islandLog').doc(String(r.turn).padStart(6, '0')).get()).data(), dayDoc = (await F.db().collection('guilds').doc('G').collection('islandDays').doc('2026-12-15').get()).data();
+ok(r.ran && models === [A.DEEP, A.FAST].sort().join() && logDoc.acts.length === 2 && logDoc.exp === 'minds' && logDoc.acts.some((x) => x.model === A.DEEP) && dayDoc.buds === 2 && 'gini' in dayDoc, '“bigger minds”: the chosen bud thinks on the deeper model; every decision and the day’s numbers are logged');
 console.log(fails ? `${fails} FAILED` : 'all checks passed');

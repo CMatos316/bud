@@ -5,4 +5,5 @@ export async function sendDmImage(to, payload) { if (!dmWorks) return false; sen
 export const row = (...c) => ({ type: 1, components: c }), linkButton = (label, url) => ({ label, url });
 
 export const BUDS_CHANNEL_ID = 'C'; export const posted = []; export let postWorks = true; export const setPost = (v) => { postWorks = v; };
-export async function discordApi(path, opts = {}) { if (!postWorks) throw new Error('discord said no'); posted.push({ path, ...opts }); return { id: 'm1', mention_everyone: true }; }
+export let pollCounts = []; export const setPollCounts = (v) => { pollCounts = v; };
+export async function discordApi(path, opts = {}) { if (!postWorks) throw new Error('discord said no'); posted.push({ path, ...opts }); return opts.method === 'POST' ? { id: 'm' + posted.length, mention_everyone: true } : { id: 'm', poll: { results: { is_finalized: true, answer_counts: pollCounts } } }; }

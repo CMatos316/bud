@@ -2672,6 +2672,7 @@ function islandFeedBox() {
   if (!island || !island.feed.length) return null;
   const box = el('section', 'diary'), ul = el('ul');
   box.append(el('h3', null, `Lately on the island · turn ${island.turn}, ${ago(island.at)}`));
+  if (island.experiment) { const x = el('p'); x.style.cssText = 'margin: 0 0 8px; padding: 8px 10px; border-radius: 10px; background: rgba(255, 210, 90, .22); font-size: 14px; line-height: 1.4;'; x.append(el('b', null, 'This week’s experiment: '), document.createTextNode(`${island.experiment.title}${island.experiment.who ? ` (${island.experiment.who})` : ''}. We’re watching: ${island.experiment.expect}`)); box.append(x); }
   for (const f of island.feed.slice(0, 10)) { const li = el('li'), t = el('span'); t.append(el('b', null, f.name), document.createTextNode(` ${f.text}.${f.say ? ` “${f.say}”` : ''}`)); li.append(el('span', 'ico', f.ok ? '•' : '×'), t, el('span', 'when', f.why ? `because: ${f.why}` : '')); ul.append(li); }
   box.append(ul, el('p', 'muted', `Left to gather: ${Object.entries(island.stock).map(([k, n]) => `${GOOD_ICONS[k] || ''} ${Math.floor(n)} ${k}`).join(' · ')}`));
   const goods = (o) => Object.entries(o).filter(([, n]) => n > 0).map(([k, n]) => `${GOOD_ICONS[k] || ''} ${n} ${k}`).join(' · ');
