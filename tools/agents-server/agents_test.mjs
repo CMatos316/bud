@@ -225,5 +225,13 @@ const O = await import('../../lib/orchestrator.js');
   ok(O.storyTick(ww, cc, now0 + 3600e3, (a, t, text) => a.memory.push({ t, text })) === null, 'a situation keeps running while its goal is not met');
   ww.store.fish = 3; const co = cc[0].a.needs.company; const endS = O.storyTick(ww, cc, now0 + 7200e3, (a, t, text) => a.memory.push({ t, text }));
   ok(endS.won && !ww.story && /The traveller left a song/.test(cc[1].a.memory.at(-1).text) && ww.chapters.at(-1).text.includes('left a song') && (cc[0].a.needs.company >= Math.min(10, co + 2) - 0.001), 'when the buds manage it, it ends well for everyone and goes into the story');
+  // the channel set up late: what was waiting unseen gets posted, with a first hello
+  { delete process.env.ISLAND_ADMIN_CHANNEL_ID; const w2 = A.newWorld(), now1 = Date.parse('2026-12-22T15:00:00Z'), rem2 = (a, t, text) => a.memory.push({ t, text });
+    AI.queue.push({ chapter: 'A quiet day.', blueprint: { name: 'Kite Loft', place: 'tree', about: 'kites', cost: { wood: 6 }, effect: { type: 'none' }, look: { body: 'tall', wall: 'sky', roof: 'cone', roofColor: 'plum' }, reason: 'wished for' } });
+    const n0 = D.posted.length; await O.orchestrate(w2, cc, [], now1, { hour: 10, model: A.GRAND, experiment: null }); await O.applyApproved(w2, cc, now1, rem2);
+    ok(D.posted.length === n0, 'with no channel set, a proposal is saved but shown to nobody');
+    process.env.ISLAND_ADMIN_CHANNEL_ID = 'LATE'; await O.applyApproved(w2, cc, now1 + 60e3, rem2); const late = D.posted.slice(n0);
+    ok(late.length === 2 && late.every((x) => x.path === '/channels/LATE/messages') && /orchestrator will ask before it changes anything/.test(late[0].body.content) && /New building proposed: Kite Loft/.test(late[1].body.content) && w2.orcChannel === 'LATE', 'once the channel exists, it says hello there and posts what was waiting');
+    await O.applyApproved(w2, cc, now1 + 120e3, rem2); ok(D.posted.length === n0 + 2, 'and does not post either again'); }
   delete process.env.ISLAND_ADMIN_CHANNEL_ID; }
 console.log(fails ? `${fails} FAILED` : 'all checks passed');
