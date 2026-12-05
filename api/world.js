@@ -19,7 +19,7 @@ import { gloamTalk, gloamForget } from '../lib/gloam.js';
 import { dayKey, dinnerOn } from '../js/away.js';
 import { thanksgivingHello } from '../lib/greeting.js';
 import { allSheets } from '../lib/sheet.js';
-import { agentsView, whisper, touchWatch } from '../lib/agents.js';
+import { agentsView, whisper, touchWatch, homeLife } from '../lib/agents.js';
 import { waitUntil } from '@vercel/functions';
 
 const json = (data, status = 200) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } });
@@ -54,7 +54,11 @@ export async function GET(request) {
     }
     // inside someone's home (/house): what's on the walls and shelves
     const house = new URL(request.url).searchParams.get('house');
-    if (house) { try { return json(await houseView(house, me)); } catch (err) { if (err.expose) return json({ error: err.message }, err.status); throw err; } }
+    if (house) { try {
+      // with the living island: is its bud in, what is it up to, and who is round visiting (lib/agents.js)
+      const view = await houseView(house, me), life = await homeLife(house).catch(() => null);
+      if (life) { const names = await Promise.all(life.guests.slice(0, 6).map(async (id) => { const b = await refs.bud(id).get(); return b.exists ? String(b.get('nickname') || b.get('trueName') || '') : ''; })); view.life = { ...life, guests: names.filter(Boolean) }; }
+      return json(view); } catch (err) { if (err.expose) return json({ error: err.message }, err.status); throw err; } }
     const buds = db().collection('guilds').doc(GUILD_ID).collection('buds');
     const [snap, pending, sent, friendships, meDoc, photos, profileDoc, news, gameSnap, profileSnap, allFriends] = await Promise.all([
       buds.select(...FIELDS).limit(MAX_BUDS).get(),

@@ -108,6 +108,19 @@ p = A.turnPrompt(c[0], { world: w, cast: c, hour: 21, scene: 'It is winter; snow
 { const cc = cast(), ww = A.newWorld(); cc[0].a.at = cc[1].a.at = 'pond'; cc[0].a.bag = { fish: 1 }; run(cc, ww, [['m', { do: 'give', to: 'Kyle', what: 'fish', why: 'x' }], ['k', { do: 'gather', why: 'x' }]]);
   ok(cc[0].a.act === 'give' && cc[0].a.with === 'k' && cc[0].a.item === 'fish' && cc[1].a.act === 'gather' && cc[1].a.item === null && cc[1].a.lastOk, 'each bud’s last action is kept in a form the page can act out: what, with whom, which thing'); }
 
+// homes: each bud's own, going in, visiting, and not being "together" just because both are at home
+{ const cc = three(), ww = A.newWorld(); ww.turn = 3; for (const x of cc) x.a.needs = { full: 8, cozy: 5, company: 5, purpose: 8 };
+  let f = run(cc, ww, [['m', { do: 'talk', to: 'Kyle', say: 'hi', why: 'x' }]]); ok(!f[0].ok && cc[0].a.at === 'home:m' && cc[1].a.at === 'home:k', 'two buds each in their own home are not in the same place');
+  cc[1].a.at = 'pond'; f = run(cc, ww, [['m', { do: 'go', where: 'home', to: 'Kyle', why: 'x' }]]); ok(!f[0].ok && /knocked, but nobody was in/.test(f[0].text) && cc[0].a.at === 'home:m', 'you cannot visit a bud who is out');
+  f = run(cc, ww, [['k', { do: 'go', where: 'home', why: 'x' }]]); ok(f[0].ok && f[0].text === 'went home and went inside' && cc[1].a.at === 'home:k', 'going home means going inside your own');
+  f = run(cc, ww, [['m', { do: 'go', where: 'home', to: 'Kyle', say: 'knock knock', why: 'x' }]]); ok(f[0].ok && cc[0].a.at === 'home:k' && /Mochi came round to visit you at home/.test(cc[1].a.memory.at(-1).text), 'visiting puts you in their home, and they remember you came');
+  const pp = A.turnPrompt(cc[0], { world: ww, cast: cc, hour: 12 }); ok(/You are inside Kyle’s home\./.test(pp.user) && /Here with you: Kyle/.test(pp.user) && /Liv \(gardener\) at home/.test(pp.user), 'the visitor is told whose home it is in, who is there, and who is at their own home');
+  f = run(cc, ww, [['m', { do: 'talk', to: 'Kyle', say: 'nice place', why: 'x' }], ['m2', {}]]); ok(f[0].ok, 'host and guest can talk');
+  const cz = cc[0].a.needs.cozy; f = run(cc, ww, [['m', { do: 'rest', why: 'x' }]]); ok(/sat a while at Kyle’s home/.test(f[0].text) && cc[0].a.needs.cozy > cz + 1, 'resting at a friend’s home is cozy and good company');
+  cc[0].a.busyUntil = 0; run(cc, ww, [['k', { do: 'go', where: 'pond', why: 'x' }]]); ok(cc[0].a.at === 'square' && /Kyle went out, so you left too/.test(cc[0].a.memory.at(-1).text), 'when the host goes out, the guest leaves too');
+  cc[2].a.at = 'home:l'; const cz2 = cc[2].a.needs.cozy; run(cc, ww, [['l', { do: 'rest', why: 'x' }]]); ok(cc[2].a.needs.cozy > cz2 + 2.5, 'resting in your own home is the coziest'); }
+ok(/late at night, and buds are heading home to bed/.test(A.sceneLine(Date.parse('2026-12-04T17:00:00Z'), 23)), 'late at night buds are told it is bedtime');
+
 // a whole turn, with the pretend model
 for (const [id, name, role] of [['m', 'Mochi', 'baker'], ['k', 'Kyle', 'fisher'], ['x', 'NoSheet', '']]) { await F.refs.bud(id).set({ trueName: name }); if (role) await S.editSheet(id, sheet(role), []); }
 const noon = Date.parse('2026-12-04T17:00:00Z');   // noon Eastern
@@ -124,6 +137,7 @@ ok(/share your fish with kyle/.test(AI.calls.find((q) => /You are Mochi/.test(q.
 // a new day: reflection first, on the deeper model
 AI.queue.push({ beliefs: ['kyle is at the pond a lot'], plan: 'bake for kyle', summary: 'i fished.' }, { beliefs: [], plan: 'fish', summary: 'i rested.' }, { do: 'work', why: 'x' }, { do: 'work', why: 'x' });
 r = await A.runTurn({ now: noon + 24 * 3600e3 }); v = await A.agentsView('k');
+ok((await A.homeLife('m')) && typeof (await A.homeLife('m')).in === 'boolean' && (await A.homeLife('zzz')) === null, 'a home’s page can ask whether its bud is in');
 ok(r.reflected === 2 && AI.calls.some((q) => q.model === A.DEEP && q.tool.name === 'reflect') && Object.values(v.agents).some((a) => a.plan === 'bake for kyle' && a.beliefs[0] === 'kyle is at the pond a lot'), 'the first turn of a new day starts with every bud reflecting, on the deeper model');
 // the budget
 process.env.AGENT_BUDGET_USD = '0.000001'; r = await A.runTurn({ now: noon + 24 * 3600e3 + A.TURN_MS }); ok(!r.ran && /budget/.test(r.why), 'once the month’s budget is spent, turns stop: ' + r.why); delete process.env.AGENT_BUDGET_USD;

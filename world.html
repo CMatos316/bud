@@ -1163,6 +1163,7 @@ function openHomeCard(u, bud) {
   cardBody.textContent = '';
   const r = el('div', 'row'), go = el('a', 'btn primary', mine ? 'Go inside' : 'Visit'); go.href = `/house?of=${encodeURIComponent(u.id)}&k=${u.kind}`; r.append(go);
   if (bud) { const see = el('button', 'btn', mine ? 'Find my bud' : `Find ${who}`); see.type = 'button'; see.addEventListener('click', () => { S.play('pop', { gain: 0.5 }); openCard(bud); }); r.append(see); }
+  { const inNow = buds.filter((b) => b.indoors === u.id); if (inNow.length) { const p = el('p'); p.append(el('b', null, 'Inside right now: '), document.createTextNode(inNow.map((b) => `${nameOf(b)} (${(b.tag.dataset.doing || '').replace(/^\S+\s/, '')})`).join(', '))); cardBody.append(p); } else if (bud && bud.agent) cardBody.append(el('p', 'muted', `${who} is out ${PLACE_NAMES[bud.agent.at] || 'visiting a friend'}.`)); }
   cardBody.append(el('p', 'muted', mine ? 'Your doodles and finds are inside.' : 'Step in and see what’s on the walls and shelves.'), r);
   if (u.kind === 'stilt') {   // every house on stilts has the same old carving underneath (the lore: js/away.js CARVING)
     const look = el('button', 'btn', 'Look under the house'); look.type = 'button'; r.append(look);
@@ -2575,10 +2576,25 @@ const PLACE_NAMES = { home: 'at home', square: 'in the square', pond: 'at the po
 const BUILDING_NAMES = { garden: 'Garden', workshop: 'Workshop', storehouse: 'Storehouse', stall: 'Market stall', teahouse: 'Tea house', lamp: 'Glow lamp', hall: 'Meeting hall' };
 const NEED_NAMES = { full: 'Full', cozy: 'Cozy', company: 'Company', purpose: 'Purpose' };
 const GOOD_ICONS = { fish: '🐟', berries: '🫐', wood: '🪵', glow: '✨', stone: '🪨' };
+// Buds live like little people: a bud that is at home is INSIDE its home (or a friend's, when visiting). It walks to
+// the door and goes in; its name floats over the roof; it comes out again when it leaves. Before 8am the whole island
+// is asleep indoors.
+const homeIdOf = (bud) => { const a = bud.agent; if (!a) return null; if (island && island.asleep) return bud.data.id; return a.at === 'home' ? bud.data.id : String(a.at).startsWith('home:') ? a.at.slice(5) : null; };
+const homeSpot = (id) => { const u = town.homes.get(id); return u ? u.group.position : null; };
+function enterHome(bud) {
+  const id = homeIdOf(bud); if (!id || !homeSpot(id)) return;
+  { const h = TOWN.homes.find((x) => x.id === id && !x.gone); if (h) { bud.x = h.lane.x0; bud.z = h.lane.z0; } }
+  bud.indoors = id; bud.gameHidden = true; bud.root.visible = false; if (bud.bubble) bud.bubble.hidden = true; if (bud.state === 'act') endActivity(bud);
+  const u = town.homes.get(id); if (u && T > 3) { u.bounce = 0.6; S.play('pop', { gain: 0.2 * near(bud), rate: 0.8 }); }
+}
+function leaveHome(bud) {
+  const h = TOWN.homes.find((x) => x.id === bud.indoors && !x.gone); if (h) { bud.x = h.lane.x0; bud.z = h.lane.z0; }
+  bud.indoors = null; bud.gameHidden = false; bud.root.visible = true; bud.state = 'idle'; bud.timer = 0.3; bud.target = null;
+}
 function agentSpot(bud) {
   if (!TOWN) return null;
   const at = bud.agent.at, s = TOWN.sites;
-  if (at === 'home') { const h = TOWN.homes.find((x) => x.id === bud.data.id && !x.gone); return h ? { x: h.lane.x0, z: h.lane.z0 } : { x: 0, z: 0 }; }
+  if (homeIdOf(bud)) { const h = TOWN.homes.find((x) => x.id === homeIdOf(bud) && !x.gone); return h ? { x: h.lane.x0, z: h.lane.z0 } : { x: 0, z: 0 }; }
   if (at === 'pond') return { x: s.pond.x, z: s.pond.z + s.pond.r + 1.2 };
   if (at === 'well') return { x: s.well.x, z: s.well.z + 1.6 };
   if (at === 'tree') return { x: s.tree.x, z: s.tree.z + 2.2 };
@@ -2591,6 +2607,12 @@ function agentSpot(bud) {
 const GATHERS = { pond: 'fish', well: 'berries', dock: 'stone', tree: 'wood' };
 function agentDoing(bud) {
   const a = bud.agent, other = a.with && buds.find((b) => b.data.id === a.with), who = other ? ` with ${nameOf(other)}` : '';
+  const hid = homeIdOf(bud);
+  if (hid) {   // indoors
+    if (island && island.asleep) return '💤 asleep at home';
+    if (hid !== bud.data.id) { const host = buds.find((b) => b.data.id === hid); return `🏠 visiting ${host ? nameOf(host) : 'a friend'}`; }
+    return a.sleepy && !a.ok ? '😴 dozing at home' : a.act === 'rest' ? '🏠 resting at home' : a.act === 'eat' ? '🏠 eating at home' : a.act === 'talk' && other ? `🏠 at home, talking${who}` : '🏠 at home';
+  }
   if (a.sleepy && !a.ok) return '😴 dozing';
   if (!a.ok) return a.sleepy ? '😴 sleepy' : '🤔 thinking';
   const item = a.item || GATHERS[a.at];
@@ -2611,11 +2633,14 @@ function agentFocus(bud) {
   const at = bud.agent.at, s = TOWN.sites;
   if (at === 'pond') return s.pond; if (at === 'well') return s.well; if (at === 'tree') return s.tree; if (at === 'board') return s.board;
   if (at === 'works') return s.reserved[0]; if (at === 'market') return s.reserved[1]; if (at === 'dock') return { x: 0, z: WALK_R + 2 };
-  if (at === 'home') { const h = TOWN.homes.find((x) => x.id === bud.data.id && !x.gone); return h || { x: 0, z: 0 }; }
   return { x: 0, z: 0 };
 }
 function agentAct(bud) {
   const a = bud.agent, at = agentSpot(bud), far = Math.hypot(bud.x - at.x, bud.z - at.z) > 4.5;
+  if (homeIdOf(bud) && !(ferry.stage && ferry.bud === bud)) {   // home (its own or a friend's): up to the door and in
+    if (Math.hypot(bud.x - at.x, bud.z - at.z) < 1.3) enterHome(bud); else { goThenDo(bud, { x: at.x, z: at.z }, () => enterHome(bud)); bud.rush = far; }
+    return;
+  }
   if (far) { bud.target = freeSpot(1.3, at, 1.8) || { x: at.x, z: at.z }; bud.state = 'walk'; bud.look = null; bud.rush = true; return; }
   const face = (p) => { bud.heading = Math.atan2(p.x - bud.x, p.z - bud.z); };
   const pose = (o) => { const f = agentFocus(bud); face(f); setAct(bud, { kind: 'agent', until: T + rand(9, 15), next: T + 0.6, ...o }); bud.look = { x: f.x, z: f.z, y: o.lookY ?? 0.2 }; bud.lookUntil = T + 12; };
@@ -2641,8 +2666,9 @@ function setIsland(next) {
   island = next || null;
   drawBuildings();
   for (const b of buds) {
-    const was = b.agent && `${b.agent.at}|${b.agent.act}|${b.agent.with}|${b.agent.doing}`; b.agent = island && island.agents[b.data.id] || null;
+    const was = b.agent ? `${b.agent.at}|${b.agent.act}|${b.agent.with}|${b.agent.doing}` : null; b.agent = island && island.agents[b.data.id] || null;
     if (b.agent) b.tag.dataset.doing = agentDoing(b); else delete b.tag.dataset.doing;
+    if (b.agent && was === null && homeIdOf(b) && b.placed && !b.indoors) enterHome(b);   // already home when you arrive: no need to watch it walk in
     // something new to do: stop what it was acting out and get on with this
     if (b.agent && was && was !== `${b.agent.at}|${b.agent.act}|${b.agent.with}|${b.agent.doing}` && !b.held && !b.gameHidden) { if (b.state === 'act' && b.act && (b.act.kind === 'agent' || b.act.kind === 'nap')) endActivity(b, 0.2); else if (b.state === 'idle') b.timer = 0; }
   }
@@ -2682,6 +2708,14 @@ async function refreshIsland() { try { const r = await fetch('/api/world?island=
 // now and then one of them says its line out loud
 function islandTick(dt) {
   if (!island || dinner.stage) return;
+  const inside = {};
+  for (const b of buds) {
+    if (!b.indoors) continue;
+    const want = homeIdOf(b);
+    if (want !== b.indoors || (ferry.stage && ferry.bud === b)) { leaveHome(b); continue; }     // off out again (or round to someone else's)
+    if (!b.gameHidden && !game) { b.gameHidden = true; b.root.visible = false; }                   // (a game ended and showed everyone: back in you go)
+    b.indoorSlot = inside[b.indoors] = (inside[b.indoors] ?? -1) + 1;
+  }
   islandSayAt -= dt; if (islandSayAt > 0) return; islandSayAt = rand(7, 14);
   const talkers = buds.filter((b) => b.agent && b.agent.say && !b.gameHidden && b.state !== 'act' && T > (b.saidAt || 0) + 60);
   if (talkers.length) { const b = pick(talkers); b.saidAt = T; say(b, b.agent.say, 3600); }
@@ -2692,7 +2726,8 @@ function agentBox(bud) {
   const a = bud.agent; if (!a) return null;
   const box = el('section', 'now'), d = bud.data;
   box.append(el('h3', null, a.sleepy ? 'Right now · sleepy' : a.busy ? 'Right now · busy' : 'Right now'));
-  const p = el('p', 'now-did'); p.append(el('b', null, `${PLACE_NAMES[a.at] || a.at}: `), document.createTextNode(a.doing || '…')); box.append(p);
+  const where = homeIdOf(bud) ? (homeIdOf(bud) === d.id ? 'at home' : `at ${nameOf(buds.find((b) => b.data.id === homeIdOf(bud)) || bud)}’s home`) : PLACE_NAMES[a.at] || a.at;
+  const p = el('p', 'now-did'); p.append(el('b', null, `${where}: `), document.createTextNode(a.doing || '…')); box.append(p);
   if (a.say) box.append(el('p', 'now-say', `“${a.say}”`));
   if (a.why) box.append(el('p', 'muted', `Why: ${a.why}`));
   const needs = el('div', 'needs');
@@ -5142,10 +5177,11 @@ setTimeout(hideHint, 9000);
 /* ---------------- labels and bubbles follow the buds on screen ---------------- */
 function placeLabels() {
   for (const bud of buds) {
-    tmp.set(bud.x, bud.y + bud.hop.position.y - bud.y + bud.height * bud.sy + 0.35, bud.z).project(camera);
-    const visible = tmp.z < 1 && bud.placed && !bud.gameHidden;
+    const roof = bud.indoors && homeSpot(bud.indoors);   // indoors: its name floats over the roof of the home it is in
+    if (roof) tmp.set(roof.x, 3.5 + (bud.indoorSlot || 0) * 1.0, roof.z).project(camera); else tmp.set(bud.x, bud.y + bud.hop.position.y - bud.y + bud.height * bud.sy + 0.35, bud.z).project(camera);
+    const visible = tmp.z < 1 && bud.placed && (!bud.gameHidden || !!roof);
     const sx = (tmp.x + 1) / 2 * innerWidth, sy = (1 - tmp.y) / 2 * innerHeight;
-    const dist = camera.position.distanceTo(bud.root.position);
+    const dist = roof ? camera.position.distanceTo(roof) : camera.position.distanceTo(bud.root.position);
     const scale = clamp(22 / dist, 0.55, 1.15);
     bud.tag.hidden = !visible;
     if (visible) bud.tag.style.transform = `translate(${sx - bud.tag.offsetWidth / 2}px, ${sy - bud.tag.offsetHeight}px) scale(${scale.toFixed(3)})`;

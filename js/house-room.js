@@ -188,7 +188,7 @@ export async function runHouse(data, kind, save) {
     v.g.clearRect(0, 0, FACE_W, FACE_H); drawEyeStyle(v.g, v.look.eyes || 'classic', FACE_W / 2, FACE_H / 2, v.b.eyeR * (FACE_W / (v.b.eyeR * 4.4)), blink, v.happy, '#15161F', { x: 0, y: 0.15 }, null); v.tex.needsUpdate = true;
   }
   const door = walk(0, 99);
-  const me = data.you ? makeBud(data.you, 1.5) : null, host = !data.mine ? makeBud(data.owner, 1.5) : null;
+  const me = data.you ? makeBud(data.you, 1.5) : null, life = data.life || null, host = !data.mine && (!life || life.in) ? makeBud(data.owner, 1.5) : null;   // on the living island the bud is only here when it is actually at home
   if (me) { me.x = me.tx = door[0]; me.z = me.tz = door[1]; me.yaw = Math.PI; }
   if (host) { const p = walk(-1.6, -0.6); host.x = host.tx = p[0]; host.z = host.tz = p[1]; host.wait = 2; }
   function moveBud(v, dt, speed) {
@@ -263,7 +263,9 @@ export async function runHouse(data, kind, save) {
   new ResizeObserver(fit).observe(wrap); fit();
   $('title').textContent = data.mine ? 'Your home' : `${data.owner.name}’s home`;
   $('sub').textContent = BLURB[kind] ? BLURB[kind][0].toUpperCase() + BLURB[kind].slice(1) : '';
-  tell(data.mine ? 'Tap a frame to hang a doodle, or a shelf to set out a find.' : 'Tap a doodle or a find for a closer look.', 9000);
+  const PLACE = { square: 'in the square', pond: 'at the pond', well: 'in the garden by the well', tree: 'at the big tree', dock: 'at the dock', board: 'at the notice board', works: 'at the works', market: 'at the market', home: 'visiting a friend' };
+  const lifeLine = !life || data.mine ? '' : life.asleep ? `${data.owner.name} is asleep. Shh.` : life.in ? `${data.owner.name} is home${life.doing ? ` (${life.doing})` : ''}.${life.guests.length ? ` ${life.guests.join(' and ')} ${life.guests.length > 1 ? 'are' : 'is'} round visiting.` : ''}` : `${data.owner.name} is out ${PLACE[life.at] || 'somewhere'}${life.doing ? ` (${life.doing})` : ''}.`;
+  tell(data.mine ? 'Tap a frame to hang a doodle, or a shelf to set out a find.' : `${lifeLine} Tap a doodle or a find for a closer look.`.trim(), 9000);
 
   let now = 0, last = performance.now();
   function frame(t) {
@@ -275,7 +277,7 @@ export async function runHouse(data, kind, save) {
       if (going) { going.t += dt; if (!me.moving || going.t > 4) { const u = going.u; going = null; open(u); } }
     }
     if (host) {   // the bud who lives here potters about, and turns to look at you when you're close
-      host.wait -= dt; if (host.wait <= 0 && !host.moving) { host.wait = 3 + Math.random() * 4; [host.tx, host.tz] = walk((Math.random() - 0.5) * SPAN * 0.7, (Math.random() - 0.6) * DEEP * 0.6); }
+      host.wait -= dt; if (life && life.asleep) { host.wait = 9; host.squash.rotation.x = 0.1; } if (host.wait <= 0 && !host.moving) { host.wait = 3 + Math.random() * 4; [host.tx, host.tz] = walk((Math.random() - 0.5) * SPAN * 0.7, (Math.random() - 0.6) * DEEP * 0.6); }
       host.faceTo = me && Math.hypot(me.x - host.x, me.z - host.z) < 2.6 ? Math.atan2(me.x - host.x, me.z - host.z) : 0; host.happy = me && Math.hypot(me.x - host.x, me.z - host.z) < 2.2; moveBud(host, dt, 1.5);
     }
     const wantX = me ? clamp(me.x, -pan, pan) : 0; if (Math.abs(wantX - camX) > 0.001) { camX += (wantX - camX) * Math.min(1, dt * 4); aim(); }
