@@ -126,7 +126,7 @@ for (const [id, name, role] of [['m', 'Mochi', 'baker'], ['k', 'Kyle', 'fisher']
 const noon = Date.parse('2026-12-04T17:00:00Z');   // noon Eastern
 ok((await A.runTurn({ now: Date.parse('2026-12-04T10:00:00Z') })).why === 'asleep until 8am', 'no turns before 8am Eastern');
 AI.queue.push({ do: 'go', where: 'pond', why: 'fish', say: 'off to the pond' }, { do: 'go', where: 'pond', why: 'fish' });
-let r = await A.runTurn({ now: noon }); ok(r.ran && r.turn === 1 && r.buds === 2 && r.acted === 2 && r.reflected === 0 && r.bill.usd > 0 && r.bill.calls === 2, 'a turn runs for every bud with a sheet, and the bill is kept: ' + JSON.stringify(r.bill));
+let r = await A.runTurn({ now: noon }); ok(r.ran && r.turn === 1 && r.buds === 2 && r.acted === 2 && r.reflected === 0 && r.bill.usd > 0 && r.bill.calls === 3 && AI.calls.at(-1).model === A.GRAND && AI.calls.at(-1).tool.name === 'plan', 'a turn runs for every bud with a sheet, the orchestrator takes its daily look on the strongest model, and the bill is kept: ' + JSON.stringify(r.bill));
 ok((await A.runTurn({ now: noon + 5 * 60e3 })).why === 'too soon', 'a second call five minutes later does nothing');
 let v = await A.agentsView('m'); ok(v.turn === 1 && v.agents.m.at === 'pond' && v.agents.m.say === 'off to the pond' && v.feed.length === 2 && !v.agents.x && 'whisper' in v.agents.m && !('whisper' in v.agents.k), 'the island page is shown where each bud is and what just happened; only your own whisper');
 // whispers
@@ -184,4 +184,46 @@ r = await A.runTurn({ now: t0 + 2 * 60e3 + 5e3 }); const asked = AI.calls.length
 ok(r.ran && r.fast && r.minutes === 2 && asked === 1 && r.acted === 1, 'once someone is watching, a two-minute turn runs, and the bud that is busy resting is not asked (so it costs less)');
 AI.queue.length = 0; ok((await A.runTurn({ now: t0 + 3 * 60e3 })).why === 'too soon' && (await A.runTurn({ now: t0 + 9 * 60e3 })).why === 'too soon', 'not faster than every two minutes, and it drops back to half-hourly once the watcher has gone');
 await wref2.set({ ...(await wref2.get()).data(), fast: { day: '2026-12-16', n: A.FAST_PER_DAY } }); await A.touchWatch(t0 + 12 * 60e3); ok((await A.runTurn({ now: t0 + 12 * 60e3 + 5e3 })).why === 'too soon', 'after the day’s allowance of fast turns, watching no longer speeds it up');
+
+// the orchestrator: what it may design, a person's say-so, and how it reaches the island
+const O = await import('../../lib/orchestrator.js');
+{ const ww = A.newWorld(); ww.built = { storehouse: 1 };
+  const wild = { name: 'The Grand Bakery of Everything Nice', place: 'moon', about: 'bread', cost: { wood: 99, stone: 0, glow: 50 }, effect: { type: 'recipe' }, recipe: { inputs: { berries: 9, wood: 1, diamonds: 4 }, output: { name: 'Bread', icon: 'yum 🍞!', food: 40, cozy: -3 }, makes: 9 }, look: { body: 'castle', wall: 'gold', roof: 'gable', roofColor: 'moss', props: ['oven', 'dragon', 'sign', 'flag', 'bench'] }, for: ['Mochi'], reason: 'they keep wishing for bread' };
+  const b = O.checkBlueprint(wild, ww);
+  ok(b.name.length <= 28 && O.PLOTS[b.at] && b.cost.wood === 14 && b.cost.glow === 6 && b.good.food === 8 && b.good.cozy === 0 && b.good.icon === '🍞' && b.recipe.n === 2 && b.recipe.in.berries === 3 && !b.recipe.in.diamonds && b.look.body === 'box' && b.look.wall === 'cream' && b.look.props.join() === 'oven,sign,flag', 'whatever the orchestrator asks for is clamped to the menu: cost, food value, inputs that exist, a look from the kit');
+  ok(O.checkBlueprint({ name: 'Shed', place: 'works', cost: { wood: 1 }, effect: { type: 'slow', need: 'cozy', amount: 5 }, look: {} }, ww).effect.amount === 0.04 && O.checkBlueprint({ name: 'Shed', place: 'works', cost: { wood: 1 }, effect: { type: 'none' }, look: {} }, ww).cost.wood === 6, 'effects are capped and nothing is free');
+  const full = A.newWorld(); full.bp = { a: { at: 'well' } }; ok(O.checkBlueprint({ name: 'Second Garden', place: 'well', cost: { wood: 6 }, effect: { type: 'none' }, look: {} }, full).at !== 'well', 'a place that is full is not built on again');
+  const sit = O.checkSituation({ title: 'A stranger on the dock', kind: 'visitor', tell: 'A traveller has tied up at the dock and is hungry.', goal: { type: 'collect', good: 'fish', n: 500 }, days: 30, reward: { need: 'company', amount: 9 }, ending_yes: 'The traveller left a song behind.', ending_no: 'The traveller sailed on.', reason: 'quiet week' }, ww, 3);
+  ok(sit.days === 4 && sit.goal.n === 20 && sit.reward.amount === 3, 'a situation is kept short, reachable and modestly rewarded');
+  ok(O.checkSituation({ title: 'x', tell: 'y', goal: { type: 'collect', good: 'fish', n: 5 }, days: 1 }, A.newWorld(), 3).goal.type === 'none', 'a goal that needs a storehouse is dropped when there is none');
+  // proposing: nothing reaches the island until a person says so
+  process.env.ISLAND_ADMIN_CHANNEL_ID = 'ADMIN'; const cc = three(), now0 = Date.parse('2026-12-21T15:00:00Z'); ww.wishes = [{ by: 'm', name: 'Mochi', text: 'an oven big enough for everyone', turn: 1 }];
+  AI.queue.push({ chapter: 'Mochi has been wishing for an oven while Kyle fished.', blueprint: { ...wild, name: 'Bakery', place: 'market' }, situation: { title: 'A stranger on the dock', kind: 'visitor', tell: 'A traveller is hungry.', goal: { type: 'collect', good: 'fish', n: 3 }, days: 2, reward: { need: 'company', amount: 2 }, ending_yes: 'The traveller left a song.', ending_no: 'The traveller sailed on.', reason: 'quiet' } });
+  const np = D.posted.length; let o = await O.orchestrate(ww, cc, [{ name: 'Kyle', text: 'gathered 2 fish', say: '' }], now0, { hour: 10, model: A.GRAND, experiment: null });
+  const posts = D.posted.slice(np);
+  ok(o.proposed.length === 2 && ww.chapters.at(-1).text.startsWith('Mochi has been wishing') && !ww.bp.x_bakery && !ww.story && posts.length === 2 && posts.every((x) => x.path === '/channels/ADMIN/messages' && x.body.components[0].components.map((c) => c.label).join() === 'Approve,Reject') && /New building proposed: Bakery/.test(posts[0].body.content) && /makes 2 🍞 bread from/.test(posts[0].body.content), 'it writes the chapter, and posts a building and a situation to the private channel with Approve and Reject; the island is unchanged');
+  ok(/Mochi: "an oven big enough for everyone"/.test(AI.calls.at(-1).messages[0].content) && /You never decide for them/.test(AI.calls.at(-1).system) && /room for 3 more/.test(AI.calls.at(-1).messages[0].content), 'it is shown the wishes and how much room each place has, and told it never decides for a bud');
+  ok((await O.orchestrate(ww, cc, [], now0 + 3600e3, { hour: 11, model: A.GRAND, experiment: null })) === null && (await O.orchestrate({ ...A.newWorld() }, cc, [], now0, { hour: 10, model: A.GRAND, experiment: 'lean' })) === null, 'once a day, and never while an experiment is running');
+  ok((await O.applyApproved(ww, cc, now0, (a, t, text) => a.memory.push({ t, text }))).length === 0, 'while nobody has approved, nothing is applied');
+  const idB = posts[0].body.components[0].components[0].custom_id.split(':')[2], idS = posts[1].body.components[0].components[1].custom_id.split(':')[2];
+  let dres = await O.decide(idB, true, { id: 'u', name: 'Cesar' }); ok(dres.ok && dres.status === 'approved' && (await O.decide(idB, false, { id: 'u', name: 'x' })).already === 'approved', 'a person approves, once');
+  await O.decide(idS, false, { id: 'u', name: 'Cesar' });
+  const got = await O.applyApproved(ww, cc, now0, (a, t, text) => a.memory.push({ t, text }));
+  ok(got.join() === 'blueprint' && ww.bp.x_bakery && ww.goods.bread.food === 8 && ww.recipes[0].out === 'bread' && !ww.story && /something new could be built: the bakery, at the market/.test(cc[0].a.memory.at(-1).text), 'the approved building, its recipe and its new good reach the island and every bud hears; the rejected situation does not');
+  // and then buds can build it, make bread and eat it
+  ww.turn = 5; for (const x of cc) { x.a.at = 'market'; x.a.needs = { full: 9, cozy: 9, company: 9, purpose: 9 }; } cc[0].a.bag = { wood: 15, stone: 0, glow: 6, berries: 3 };
+  let f = run(cc, ww, [['m', { do: 'craft', make: 'bread', why: 'x' }]]); ok(!f[0].ok && /has not been built yet/.test(f[0].text), 'nothing can be made in a building that is not built');
+  run(cc, ww, [['m', { do: 'build', kind: 'x_bakery', why: 'x' }]]); run(cc, ww, [['m', { do: 'build', kind: 'x_bakery', why: 'x' }]]); run(cc, ww, [['m', { do: 'build', kind: 'x_bakery', why: 'x' }]]); run(cc, ww, [['m', { do: 'build', kind: 'x_bakery', why: 'x' }]]); f = run(cc, ww, [['m', { do: 'build', kind: 'x_bakery', why: 'x' }]]);
+  ok(A.has(ww, 'x_bakery') && /finished it/.test(f[0].text) && /the bakery/.test(f[0].text), 'buds build the new building like any other');
+  f = run(cc, ww, [['m', { do: 'craft', make: 'bread', why: 'x' }]]); ok(f[0].ok && cc[0].a.bag.bread === 2 && cc[0].a.bag.berries === 0 && cc[0].a.busyUntil > 0, 'make bread there from what the recipe takes');
+  cc[0].a.needs.full = 2.5; const fu = 2.5; f = run(cc, ww, [['m', { do: 'eat', what: 'bread', why: 'x' }]]); ok(cc[0].a.bag.bread === 1 && cc[0].a.needs.full > fu + 6 && /had bread/.test(f[0].text), 'and eat it: far more filling than berries');
+  const tp = A.turnPrompt(cc[1], { world: ww, cast: cc, hour: 12 }); ok(/Things that can be made: bread \(at the bakery; from 3 berries, 1 wood; food \+8\)/.test(tp.user) && A.actTool(ww).input_schema.properties.what.enum.includes('bread') && A.actTool(ww).input_schema.properties.kind.enum.includes('x_bakery'), 'every bud is told what can now be made and may choose it');
+  f = run(cc, ww, [['k', { do: 'wish', wish: 'a lighthouse of our own', why: 'x' }], ['k2', {}]]); ok(f[0].ok && ww.wishes.at(-1).text === 'a lighthouse of our own' && !run(cc, ww, [['k', { do: 'wish', wish: 'again', why: 'x' }]])[0].ok, 'a bud can make a wish, and not keep making them');
+  // a situation, approved, runs and ends by what the buds do
+  ww.story = null; await O.decide(idS, true, { id: 'u', name: 'x' });   // (already rejected: stays rejected)
+  ww.story = { title: 'A stranger on the dock', tell: 't', goal: { type: 'collect', good: 'fish', n: 3 }, reward: { need: 'company', amount: 2 }, yes: 'The traveller left a song.', no: 'sailed on', until: now0 + 2 * 864e5 }; ww.store = { fish: 2 };
+  ok(O.storyTick(ww, cc, now0 + 3600e3, (a, t, text) => a.memory.push({ t, text })) === null, 'a situation keeps running while its goal is not met');
+  ww.store.fish = 3; const co = cc[0].a.needs.company; const endS = O.storyTick(ww, cc, now0 + 7200e3, (a, t, text) => a.memory.push({ t, text }));
+  ok(endS.won && !ww.story && /The traveller left a song/.test(cc[1].a.memory.at(-1).text) && ww.chapters.at(-1).text.includes('left a song') && (cc[0].a.needs.company >= Math.min(10, co + 2) - 0.001), 'when the buds manage it, it ends well for everyone and goes into the story');
+  delete process.env.ISLAND_ADMIN_CHANNEL_ID; }
 console.log(fails ? `${fails} FAILED` : 'all checks passed');

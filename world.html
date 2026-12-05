@@ -2575,7 +2575,11 @@ let island = null, islandSayAt = 12;
 const PLACE_NAMES = { home: 'at home', square: 'in the square', pond: 'at the pond', well: 'in the garden by the well', tree: 'at the big tree', dock: 'at the dock', board: 'at the notice board', works: 'at the works', market: 'at the market' };
 const BUILDING_NAMES = { garden: 'Garden', workshop: 'Workshop', storehouse: 'Storehouse', stall: 'Market stall', teahouse: 'Tea house', lamp: 'Glow lamp', hall: 'Meeting hall' };
 const NEED_NAMES = { full: 'Full', cozy: 'Cozy', company: 'Company', purpose: 'Purpose' };
-const GOOD_ICONS = { fish: '🐟', berries: '🫐', wood: '🪵', glow: '✨', stone: '🪨' };
+const BASE_ICONS = { fish: '🐟', berries: '🫐', wood: '🪵', glow: '✨', stone: '🪨' };
+// (things the orchestrator has added come with their own names and icons)
+const GOOD_ICONS = new Proxy(BASE_ICONS, { get: (t, k) => t[k] || (island && island.goods && island.goods[k] ? island.goods[k].icon : '') });
+const goodName = (k) => (island && island.goods && island.goods[k] ? island.goods[k].name : k);
+const bName = (k) => BUILDING_NAMES[k] || ((island && island.added.find((b) => b.key === k)) || {}).name || k;
 // Buds live like little people: a bud that is at home is INSIDE its home (or a friend's, when visiting). It walks to
 // the door and goes in; its name floats over the roof; it comes out again when it leaves. Before 8am the whole island
 // is asleep indoors.
@@ -2620,7 +2624,8 @@ function agentDoing(bud) {
     case 'gather': return { fish: '🎣 fishing', berries: '🫐 picking berries', wood: '🪵 collecting wood', glow: '✨ gathering glow', stone: '🪨 collecting pebbles' }[item] || '🧺 gathering';
     case 'eat': return '😋 eating'; case 'soup': return '🥣 having soup';
     case 'rest': return a.at === 'home' ? '💤 resting at home' : a.at === 'square' ? '🔥 warming up' : a.at === 'market' ? '🍵 having tea' : '💤 resting';
-    case 'work': return '🔧 working'; case 'build': return `🔨 building${BUILDING_NAMES[a.item] ? ` the ${BUILDING_NAMES[a.item].toLowerCase()}` : ''}`;
+    case 'work': return '🔧 working'; case 'build': return `🔨 building${a.item ? ` the ${bName(a.item).toLowerCase()}` : ''}`;
+    case 'craft': return `🧑‍🍳 making ${a.item ? goodName(a.item) : 'something'}`; case 'wish': return '💭 making a wish';
     case 'talk': return `💬 talking${who}`; case 'give': return `🎁 giving${other ? ` ${nameOf(other)} a gift` : ''}`;
     case 'offer': return `🤝 offering a swap`; case 'accept': return `🤝 trading${who}`;
     case 'store': case 'take': return '📦 at the storehouse'; case 'found': return '🚩 starting a group'; case 'join': return '🚩 joining a group';
@@ -2655,7 +2660,7 @@ function agentAct(bud) {
   if (act === 'doze' || (act === 'rest' && a.at === 'home')) { setAct(bud, { kind: 'nap', until: T + rand(10, 16), tilt: 0.06, next: T + 1 }); return; }
   if (act === 'gather') return pose({ tilt: 0.3, bounce: 0.07, every: a.at === 'pond' ? 2.4 : 1.1, lookY: -0.4 });   // bending to it
   if (act === 'build') return pose({ tilt: 0.2, bounce: 0.11, every: 0.7 });                                           // tap, tap, tap
-  if (act === 'work') return pose({ tilt: 0.1, bounce: 0.08, every: 0.9 });
+  if (act === 'work' || act === 'craft') return pose({ tilt: 0.1, bounce: 0.08, every: 0.9 });
   if (act === 'eat' || act === 'soup') return pose({ tilt: 0.24, bounce: 0.04, every: 0.5, until: T + 6 });           // nibbling
   if (act === 'rest') return pose({ tilt: -0.1, bounce: 0, every: 9 });                                                // sitting back
   if (act === 'propose' || act === 'vote' || act === 'store' || act === 'take') return pose({ tilt: 0.05, bounce: 0.1, every: 3, until: T + 6 });
@@ -2664,6 +2669,7 @@ function agentAct(bud) {
 }
 function setIsland(next) {
   island = next || null;
+  if (island) for (const [k, v] of Object.entries({ added: [], chapters: [], wishes: [], recipes: [], goods: {}, offers: [], groups: [], proposals: [], decided: [], built: {}, builders: {}, projects: {}, store: {} })) if (!island[k]) island[k] = v;   // (older answers lack the newer parts)
   drawBuildings();
   for (const b of buds) {
     const was = b.agent ? `${b.agent.at}|${b.agent.act}|${b.agent.with}|${b.agent.doing}` : null; b.agent = island && island.agents[b.data.id] || null;
@@ -2679,7 +2685,7 @@ function setIsland(next) {
 const islandProps = { group: null, key: '' };
 function drawBuildings() {
   if (!TOWN || !town.group) return;
-  const built = island ? island.built : {}, doing = island ? Object.keys(island.projects) : [], key = JSON.stringify([built, doing]);
+  const built = island ? island.built : {}, doing = island ? Object.keys(island.projects) : [], key = JSON.stringify([built, doing, island ? island.added.map((b) => b.key) : []]);
   if (key === islandProps.key) return; islandProps.key = key;
   if (islandProps.group) { town.group.remove(islandProps.group); for (const o of islandProps.obstacles || []) { const i = obstacles.indexOf(o); if (i >= 0) obstacles.splice(i, 1); } }
   const g = islandProps.group = new THREE.Group(), obs = islandProps.obstacles = []; town.group.add(g);
@@ -2700,6 +2706,49 @@ function drawBuildings() {
     const [x, z, ry] = SPOT[k], face = Math.atan2(-x, -z) + ry * 0.3;
     if (built[k]) at(x, z, k === 'garden' ? ry : face, MAKE[k], k === 'garden' ? 0.9 : 1.2);
     else if (doing.includes(k)) at(x, z, face, (b) => frame(b, 1.5, 1.2, 1.2), 0.9);
+  }
+  // What the orchestrator has added (lib/orchestrator.js): each has a look made from a kit of parts, and a place it
+  // belongs to. Where exactly it stands is worked out here, the same for everyone: the first clear spot found round
+  // that place by a search seeded with its name.
+  const WALLS = { cream: '#F4EBDD', sand: '#E3CFA4', rose: '#F0B8B8', sky: '#BBD9F0', mint: '#BFE3C8', lilac: '#D5C4EE', wood: '#B98A5E' }, ROOFS = { terracotta: '#C96A5A', slate: '#6E7A8A', moss: '#7FA36B', plum: '#8E5C8A', straw: '#D9B866', teal: '#4E9A9A' };
+  const centre = { works: W, market: E, well: s.well, pond: s.pond, tree: s.tree, board: s.board, dock: { x: 0, z: WALK_R - 4, r: 1 }, square: { x: 0, z: 0, r: (TOWN.squareR || 4) } };
+  const PROP = {
+    chimney: (b, h) => b.add(TBOX(0.28, 0.6, 0.28, townMat('#9A8F86'), 0.45, h + 0.5, -0.2)),
+    sign: (b) => b.add(TBOX(0.07, 0.9, 0.07, dark, -1.25, 0.45, 0.8), TBOX(0.6, 0.36, 0.06, townMat('#FFE98A'), -1.25, 0.95, 0.8)),
+    barrels: (b) => { for (const x of [1.2, 1.55]) { const m = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.46, 10), wood); m.position.set(x, 0.23, 0.6); b.add(m); } },
+    crates: (b) => b.add(TBOX(0.42, 0.42, 0.42, wood, -1.25, 0.21, 0.2), TBOX(0.34, 0.34, 0.34, townMat('#C9965F'), -1.2, 0.59, 0.22)),
+    lantern: (b) => { const l = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 6), new THREE.MeshBasicMaterial({ color: 0xFFE9A8 })); l.position.set(1.2, 1.25, 0.9); b.add(TBOX(0.06, 1.2, 0.06, dark, 1.2, 0.6, 0.9), l); },
+    flowers: (b) => { for (const [x, c] of [[-0.7, '#FF8FA3'], [-0.45, '#FFD36E'], [0.5, '#C9A8FF'], [0.75, '#FFFFFF']]) { const f = new THREE.Mesh(new THREE.SphereGeometry(0.09, 7, 5), townMat(c)); f.position.set(x, 0.14, 1.0); b.add(f); } },
+    flag: (b, h) => b.add(TBOX(0.05, 0.9, 0.05, dark, -0.5, h + 0.75, 0), TBOX(0.42, 0.26, 0.03, townMat('#C8553D'), -0.27, h + 1.0, 0)),
+    bench: (b) => b.add(TBOX(0.9, 0.08, 0.3, wood, 0, 0.3, 1.25), TBOX(0.07, 0.3, 0.26, dark, -0.38, 0.15, 1.25), TBOX(0.07, 0.3, 0.26, dark, 0.38, 0.15, 1.25)),
+    oven: (b) => { const d = new THREE.Mesh(new THREE.SphereGeometry(0.42, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), townMat('#B5654A')); d.position.set(1.35, 0.3, -0.1); b.add(TBOX(0.9, 0.3, 0.9, townMat('#9A8F86'), 1.35, 0.15, -0.1), d, TBOX(0.26, 0.2, 0.05, townMat('#2A2030'), 1.35, 0.42, 0.33)); },
+    loom: (b) => b.add(TBOX(0.06, 0.9, 0.06, wood, -1.4, 0.45, 0.5), TBOX(0.06, 0.9, 0.06, wood, -0.9, 0.45, 0.5), TBOX(0.56, 0.06, 0.06, wood, -1.15, 0.9, 0.5), TBOX(0.44, 0.5, 0.02, townMat('#C9A8FF'), -1.15, 0.6, 0.5)),
+    anvil: (b) => b.add(TBOX(0.3, 0.34, 0.3, wood, 1.25, 0.17, 0.7), TBOX(0.46, 0.16, 0.22, townMat('#5C6270'), 1.25, 0.42, 0.7)),
+    books: (b) => b.add(TBOX(0.36, 0.08, 0.26, townMat('#C8553D'), -1.2, 0.04, 0.9), TBOX(0.34, 0.08, 0.24, townMat('#4E9A9A'), -1.18, 0.12, 0.9), TBOX(0.3, 0.08, 0.22, townMat('#D9B866'), -1.22, 0.2, 0.9)),
+    telescope: (b, h) => { const t = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.1, 0.7, 8), townMat('#C9A24A')); t.position.set(0.3, h + 0.5, 0.2); t.rotation.z = 0.9; b.add(TBOX(0.05, 0.4, 0.05, dark, 0.3, h + 0.2, 0.2), t); },
+    net: (b) => { const n = new THREE.Mesh(new THREE.ConeGeometry(0.3, 0.5, 8, 1, true), new THREE.MeshStandardMaterial({ color: 0xE9E4D6, wireframe: true })); n.position.set(-1.3, 0.9, 0.3); n.rotation.z = Math.PI; b.add(TBOX(0.05, 1.2, 0.05, dark, -1.3, 0.6, 0.3), n); },
+  };
+  const makeAdded = (L) => (b) => {
+    const wall = townMat(WALLS[L.wall] || WALLS.cream), rc = ROOFS[L.roofColor] || ROOFS.terracotta; let w = 1.9, d = 1.5, h = 1.3;
+    if (L.body === 'round') { const m = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.0, 1.25, 20), wall); m.position.y = 0.625; b.add(m); h = 1.25; w = d = 1.9; }
+    else if (L.body === 'tall') { w = 1.4; d = 1.3; h = 2.3; b.add(TBOX(w, h, d, wall, 0, h / 2, 0), TBOX(0.4, 0.4, 0.05, townMat('#CFEBFF'), 0, 1.7, d / 2 + 0.01)); }
+    else if (L.body === 'open') { h = 1.5; for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.add(TBOX(0.1, h, 0.1, wood, sx * 0.85, h / 2, sz * 0.65)); b.add(TBOX(1.7, 0.7, 0.5, wall, 0, 0.35, -0.4)); }
+    else b.add(TBOX(w, h, d, wall, 0, h / 2, 0));
+    if (L.body !== 'open') b.add(TBOX(0.5, 0.8, 0.05, dark, L.body === 'tall' ? 0 : -0.4, 0.4, (L.body === 'round' ? 0.98 : d / 2) + 0.01));
+    if (L.roof === 'cone') { const m = new THREE.Mesh(new THREE.ConeGeometry(Math.max(w, d) * 0.72, 0.95, 18), townMat(rc)); m.position.y = h + 0.47; b.add(m); }
+    else if (L.roof === 'dome') { const m = new THREE.Mesh(new THREE.SphereGeometry(Math.max(w, d) * 0.56, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), townMat(rc)); m.position.y = h; b.add(m); }
+    else if (L.roof === 'flat') b.add(TBOX(w + 0.3, 0.14, d + 0.3, townMat(rc), 0, h + 0.07, 0));
+    else if (L.roof === 'awning') { for (let i = 0; i < 5; i++) b.add(TBOX((w + 0.3) / 5, 0.07, d + 0.7, townMat(i % 2 ? '#F4EBDD' : rc), -(w + 0.3) / 2 + (i + 0.5) * (w + 0.3) / 5, h + 0.06, 0.2)); }
+    else b.add(roof(w + 0.2, d + 0.2, 0.85, rc, 0, h, 0));
+    for (const pr of L.props || []) if (PROP[pr]) PROP[pr](b, h + (L.roof === 'flat' || L.roof === 'awning' ? 0.1 : 0.5));
+  };
+  for (const ab of island ? island.added : []) {
+    const up = !!built[ab.key], under = doing.includes(ab.key); if (!up && !under) continue;
+    const c = centre[ab.at] || centre.square, rng = seeded('added:' + ab.key); let spot = null;
+    for (let i = 0; i < 60 && !spot; i++) { const a = rng() * Math.PI * 2, r = (c.r || 1.5) + (ab.at === 'pond' ? 2.8 : 1.6) + rng() * (2.2 + i * 0.05), x = c.x + Math.cos(a) * r, z = c.z + Math.sin(a) * r;
+      if (Math.hypot(x, z) < WALK_R - 1.5 && Math.hypot(x, z) > (TOWN.squareR || 4) + 1.2 && obstacles.every((o) => Math.hypot(o.x - x, o.z - z) > o.r + 1.5) && TOWN.homes.every((hm) => hm.gone || (Math.hypot(hm.x - x, hm.z - z) > 3.2 && Math.hypot(hm.lane.x0 - x, hm.lane.z0 - z) > 1.8))) spot = { x, z }; }
+    if (!spot) continue;
+    at(spot.x, spot.z, Math.atan2(c.x - spot.x, c.z - spot.z), up ? makeAdded(ab.look) : (b) => frame(b, 1.6, 1.3, 1.3), 1.3);
   }
   const SQR = TOWN.squareR || 4, lamps = Math.min(3, built.lamp || 0) + (doing.includes('lamp') ? 1 : 0);
   for (let i = 0; i < Math.min(3, lamps); i++) { const a = -0.6 + i * 2.1, x = Math.cos(a) * (SQR + 0.5), z = Math.sin(a) * (SQR + 0.5), done = i < (built.lamp || 0); at(x, z, 0, (b) => { b.add(TBOX(0.1, done ? 1.9 : 1.0, 0.1, dark, 0, done ? 0.95 : 0.5, 0)); if (done) { const l = new THREE.Mesh(new THREE.SphereGeometry(0.2, 10, 8), new THREE.MeshBasicMaterial({ color: 0xFFE9A8 })); l.position.y = 2.0; b.add(l); } }, 0.3); }
@@ -2734,7 +2783,7 @@ function agentBox(bud) {
   for (const [k, label] of Object.entries(NEED_NAMES)) { const v = a.needs[k] ?? 0, row = el('div', 'need' + (v < 2 ? ' low' : '')), bar = el('i'); bar.style.width = `${Math.round(v * 10)}%`; const track = el('span'); track.append(bar); row.append(el('b', null, label), track); row.setAttribute('aria-label', `${label} ${Math.round(v)} out of 10`); needs.append(row); }
   box.append(needs);
   const bag = Object.entries(a.bag).filter(([, n]) => n > 0);
-  box.append(el('p', 'muted', bag.length ? `Carrying: ${bag.map(([k, n]) => `${GOOD_ICONS[k] || ''} ${n} ${k}`).join(' · ')}` : 'Carrying nothing.'));
+  box.append(el('p', 'muted', bag.length ? `Carrying: ${bag.map(([k, n]) => `${GOOD_ICONS[k] || ''} ${n} ${goodName(k)}`).join(' · ')}` : 'Carrying nothing.'));
   if (a.groups && a.groups.length) { const gp = el('p'); gp.append(el('b', null, 'Belongs to: '), document.createTextNode(a.groups.join(' · '))); box.append(gp); }
   if (a.plan) { const pl = el('p'); pl.append(el('b', null, 'Today’s plan: '), document.createTextNode(a.plan)); box.append(pl); }
   if (a.beliefs.length) { const det = el('details'), ul = el('ul'); det.append(el('summary', null, `What ${nameOf(bud)} has come to think`)); for (const t of a.beliefs) ul.append(el('li', null, t)); det.append(ul); box.append(det); }
@@ -2762,14 +2811,23 @@ function islandFeedBox() {
   const box = el('section', 'diary'), ul = el('ul');
   box.append(el('h3', null, `Lately on the island · turn ${island.turn}, ${ago(island.at)}`));
   box.append(el('p', 'muted', island.fastLeft > 0 ? 'While someone is watching, the island takes a turn every two minutes.' : 'The island has had its fill of quick turns for today, so it is back to one every half hour.'));
+  if (island.chapters.length) {   // the story so far, as the orchestrator tells it each day
+    const last = island.chapters[island.chapters.length - 1], st = el('p'); st.style.cssText = 'margin: 0 0 8px; padding: 9px 11px; border-radius: 10px; background: rgba(123, 108, 246, .12); font-size: 14.5px; line-height: 1.45;';
+    st.append(el('b', null, 'The story so far: '), document.createTextNode(last.text)); box.append(st);
+    if (island.chapters.length > 1) { const det = el('details'), ul = el('ul'); det.style.cssText = 'margin: -2px 0 8px; font-size: 13.5px;'; det.append(el('summary', null, 'Earlier chapters')); for (const c of island.chapters.slice(0, -1).reverse()) ul.append(el('li', null, c.text)); det.append(ul); box.append(det); }
+  }
+  if (island.story) { const x = el('p'); x.style.cssText = 'margin: 0 0 8px; padding: 8px 10px; border-radius: 10px; background: rgba(240, 150, 110, .2); font-size: 14px; line-height: 1.4;'; x.append(el('b', null, `Happening now: ${island.story.title}. `), document.createTextNode(island.story.tell)); box.append(x); }
   if (island.experiment) { const x = el('p'); x.style.cssText = 'margin: 0 0 8px; padding: 8px 10px; border-radius: 10px; background: rgba(255, 210, 90, .22); font-size: 14px; line-height: 1.4;'; x.append(el('b', null, 'This week’s experiment: '), document.createTextNode(`${island.experiment.title}${island.experiment.who ? ` (${island.experiment.who})` : ''}. We’re watching: ${island.experiment.expect}`)); box.append(x); }
   for (const f of island.feed.slice(0, 10)) { const li = el('li'), t = el('span'); t.append(el('b', null, f.name), document.createTextNode(` ${f.text}.${f.say ? ` “${f.say}”` : ''}`)); li.append(el('span', 'ico', f.ok ? '•' : '×'), t, el('span', 'when', f.why ? `because: ${f.why}` : '')); ul.append(li); }
   box.append(ul, el('p', 'muted', `Left to gather: ${Object.entries(island.stock).map(([k, n]) => `${GOOD_ICONS[k] || ''} ${Math.floor(n)} ${k}`).join(' · ')}`));
-  const goods = (o) => Object.entries(o).filter(([, n]) => n > 0).map(([k, n]) => `${GOOD_ICONS[k] || ''} ${n} ${k}`).join(' · ');
+  const goods = (o) => Object.entries(o).filter(([, n]) => n > 0).map(([k, n]) => `${GOOD_ICONS[k] || ''} ${n} ${goodName(k)}`).join(' · ');
   const line = (label, text) => { const p = el('p'); p.style.cssText = 'margin: 6px 0 0; font-size: 14px; line-height: 1.4;'; p.append(el('b', null, label + ' '), document.createTextNode(text)); box.append(p); };
   const built = Object.entries(island.built).filter(([, n]) => n > 0);
-  if (built.length) line('Built:', built.map(([k, n]) => `${BUILDING_NAMES[k] || k}${n > 1 ? ` ×${n}` : ''}${island.builders[k] ? ` (${island.builders[k].join(', ')})` : ''}`).join(' · '));
-  for (const [k, pr] of Object.entries(island.projects)) line(`Being built: ${BUILDING_NAMES[k] || k}.`, `Still needs ${goods(pr.needs)}. So far: ${pr.by.join(', ')}.`);
+  if (built.length) line('Built:', built.map(([k, n]) => `${bName(k)}${n > 1 ? ` ×${n}` : ''}${island.builders[k] ? ` (${island.builders[k].join(', ')})` : ''}`).join(' · '));
+  for (const ab of island.added) if (!ab.built && !island.projects[ab.key]) line(`New, and not built yet: ${ab.name}.`, `${ab.about}. Needs ${goods(ab.cost)}.`);
+  for (const rc of island.recipes) line(`Can be made at the ${String(rc.at).toLowerCase()}:`, `${rc.n} ${GOOD_ICONS[rc.out] || ''} ${goodName(rc.out)} from ${goods(rc.in)}`);
+  if (island.wishes.length) line('Wishes:', island.wishes.map((w) => `${w.name}: “${w.text}”`).join(' · '));
+  for (const [k, pr] of Object.entries(island.projects)) line(`Being built: ${bName(k)}.`, `Still needs ${goods(pr.needs)}. So far: ${pr.by.join(', ')}.`);
   if (island.hasStore) line('In the storehouse:', goods(island.store) || 'nothing');
   if (island.offers.length) line('Offers:', island.offers.map((o) => `${o.from}: ${o.text}${o.open ? ' (at the stall)' : ''}`).join(' · '));
   for (const gr of island.groups) line(`${gr.name}:`, `${gr.about}. Members: ${gr.members.map((m) => m.name).join(', ')}.`);

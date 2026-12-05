@@ -27,7 +27,7 @@ async function draftMissing(limit = 6) {
   return n;
 }
 
-export const maxDuration = 60;   // a turn of the island waits on one model call per bud
+export const maxDuration = 150;   // a turn of the island waits on one model call per bud
 
 export async function GET(request) {
   const secret = (process.env.CRON_SECRET || '').trim();

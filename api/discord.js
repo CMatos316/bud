@@ -1,5 +1,6 @@
 // bud's Discord endpoint. Discord sends every slash command and button click here
 // (Interactions Endpoint URL: https://bud.oqw.one/api/discord).
+import { decide } from '../lib/orchestrator.js';
 import { waitUntil } from '@vercel/functions';
 import {
   isValidRequest, discordApi, InteractionType, ResponseType, EPHEMERAL,
@@ -110,6 +111,18 @@ export async function POST(request) {
   if ((interaction.type === InteractionType.MESSAGE_COMPONENT || interaction.type === InteractionType.MODAL_SUBMIT) && cid.startsWith('q:')) {
     try { return json(await handleQuestionInteraction(interaction, waitUntil)); }
     catch (err) { console.error(err); return privately('hm, something went wrong. try again in a bit?'); }
+  }
+
+  // the orchestrator's proposals (lib/orchestrator.js): Approve or Reject, in the private channel they were posted to.
+  // Whoever can see that channel can decide; the message is rewritten to say who did.
+  if (interaction.type === InteractionType.MESSAGE_COMPONENT && cid.startsWith('orc:')) {
+    try {
+      const [, verb, id] = cid.split(':'), who = interaction.member?.user || interaction.user || {}, name = who.global_name || who.username || 'someone';
+      const r = await decide(id, verb === 'ok', { id: who.id || '', name });
+      if (r.error) return privately(r.error);
+      const line = r.already ? `Already ${r.already}.` : r.status === 'approved' ? `✅ Approved by ${name}. It reaches the island on the next turn.` : `❌ Rejected by ${name}. The orchestrator won’t offer it again.`;
+      return json({ type: ResponseType.UPDATE_MESSAGE, data: { content: `${r.text}\n\n${line}`.slice(0, 1990), components: [], allowed_mentions: { parse: [] } } });
+    } catch (err) { console.error('orchestrator decision failed:', err); return privately('hm, that didn’t save. try again in a bit?'); }
   }
 
   if (interaction.type === InteractionType.MESSAGE_COMPONENT && interaction.data?.custom_id === 'make_bud') {
