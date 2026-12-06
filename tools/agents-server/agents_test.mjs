@@ -234,6 +234,7 @@ const O = await import('../../lib/orchestrator.js');
     ok(late.length === 2 && late.every((x) => x.path === '/channels/LATE/messages') && /orchestrator will ask before it changes anything/.test(late[0].body.content) && /New building proposed: Kite Loft/.test(late[1].body.content) && w2.orcChannel === 'LATE', 'once the channel exists, it says hello there and posts what was waiting');
     await O.applyApproved(w2, cc, now1 + 120e3, rem2); ok(D.posted.length === n0 + 2, 'and does not post either again'); }
   delete process.env.ISLAND_ADMIN_CHANNEL_ID; }
+ok(O.channelFrom('https://canary.discord.com/channels/1503574884117123134/1578642115179843604') === '1578642115179843604' && O.channelFrom(' 1578642115179843604 ') === '1578642115179843604' && O.channelFrom('general') === '' && O.channelFrom(undefined) === '', 'the channel setting works as a bare ID or as a pasted channel link');
 // the status read-out
 { process.env.ISLAND_ADMIN_CHANNEL_ID = '123456789012345678'; const st = await A.islandStatus(Date.parse('2026-12-16T18:00:00Z'));
   ok(st.turns.number > 0 && /min ago/.test(st.turns.last) && st.buds.withCharacterSheet >= 2 && st.orchestrator.channelVariableSeen && st.orchestrator.channelEndsWith === '5678' && st.orchestrator.channelLooksLikeAnId && st.orchestrator.helloDelivered === false && 'waiting' in st.orchestrator.proposals && st.bill.capUsd === 40, 'the status read-out says whether turns run, who lives there, the bill, and whether the channel is seen and greeted, showing only its last four digits');
