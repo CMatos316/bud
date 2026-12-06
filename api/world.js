@@ -19,7 +19,7 @@ import { gloamTalk, gloamForget } from '../lib/gloam.js';
 import { dayKey, dinnerOn } from '../js/away.js';
 import { thanksgivingHello } from '../lib/greeting.js';
 import { allSheets } from '../lib/sheet.js';
-import { agentsView, whisper, touchWatch, homeLife, islandStatus, islandSummary } from '../lib/agents.js';
+import { agentsView, whisper, homeLife, islandStatus, islandSummary } from '../lib/agents.js';
 import { waitUntil } from '@vercel/functions';
 
 const json = (data, status = 200) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } });
@@ -34,12 +34,11 @@ export async function GET(request) {
   if (!session) return json({ error: 'sign in first' }, 401);
   try {
     const me = session.id;
-    // just the living island's latest (the page asks every few minutes)
-    // (asking is also how the island knows somebody is watching, which quickens its turns: lib/agents.js)
+    // just the living island's latest (the page asks every half minute while it is open)
     if (new URL(request.url).searchParams.get('island') === 'status') return new Response(JSON.stringify(await islandStatus(), null, 2), { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
     // what the buds have been doing so far, read back from the record (read-only)
     if (new URL(request.url).searchParams.get('island') === 'summary') return new Response(JSON.stringify(await islandSummary(String(new URL(request.url).searchParams.get('run') || '').slice(0, 40) || null), null, 2), { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
-    if (new URL(request.url).searchParams.get('island') === '1') { await touchWatch().catch(() => {}); return json({ island: await agentsView(me) }); }
+    if (new URL(request.url).searchParams.get('island') === '1') return json({ island: await agentsView(me) });
     // a one-off hello from Bud to the server (lib/greeting.js)
     if (new URL(request.url).searchParams.get('greet') === 'thanksgiving') { const r = await thanksgivingHello(me); return json(r, r.status || 200); }
     // Lighthouse Rock (/far) only needs your own bud and what you've done there
@@ -198,7 +197,7 @@ export async function GET(request) {
       },
       buds: list,
       // the living island (lib/agents.js): where each bud is, what it just did and said, and what just happened
-      island: await touchWatch().catch(() => {}).then(() => agentsView(me)).catch((err) => { console.error('agents view failed:', err); return null; }),
+      island: await agentsView(me).catch((err) => { console.error('agents view failed:', err); return null; }),
       town,
       // the friendship tree: which buds are friends (as bud ids; the island shows bud names), newest last
       friendships: allFriends.docs.map((f) => ({ a: f.get('members')[0], b: f.get('members')[1], since: f.get('since')?.toMillis() ?? 0 }))

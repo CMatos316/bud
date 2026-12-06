@@ -22,12 +22,11 @@ const by = (c, id) => c.find((x) => x.id === id).a;
 
 /* ---------- feelings move only with what physically happened ---------- */
 { const c = mk(2), w = world0(); at(c, 'pond'); const m = by(c, 'm'), k = by(c, 'k');
-  m.needs = { full: 9, rest: 9, company: 0.5 }; k.needs = { full: 9, rest: 9, company: 5 };
-  // (company 0.5 is "very low", which makes a bud sleepy: lift it just above so gathering is allowed)
-  m.needs.company = 2.5; let r = run(c, w, [['m', { do: 'gather' }]]);
-  ok(r.feed[0].ok && m.bag.fish === 3 && w.stock.fish < 8, 'a fed and rested bud gathers 2, however little company it has had');
+  m.needs = { full: 9, rest: 9, company: 0 }; k.needs = { full: 9, rest: 9, company: 5 };
+  let r = run(c, w, [['m', { do: 'gather' }]]);
+  ok(r.feed[0].ok && m.bag.fish === 3 && w.stock.fish < 18 && !R.sleepy(m), 'a fed and rested bud gathers 2 even with no company at all: being alone changes nothing about what a bud can do');
   m.needs.full = 5; r = run(c, w, [['m', { do: 'gather' }]]); ok(m.bag.fish === 4, 'a bud that is not fed gathers 1');
-  const before = { ...m.needs }; r = run(c, w, [['m', { do: 'give', to: 'Kyle', what: 'fish', n: 2 }]], 2);
+  m.needs.company = 5; const before = { ...m.needs }; r = run(c, w, [['m', { do: 'give', to: 'Kyle', what: 'fish', n: 2 }]], 2);
   ok(r.feed[0].ok && m.bag.fish === 2 && k.bag.fish === 3 && m.needs.company < before.company && m.needs.full < before.full, 'giving moves the things and nothing else: no feeling goes up for having given');
   ok(/Mochi gave you 2 fish/.test(k.memory.at(-1).text) && k.bonds.m.moments.at(-1).t === 'Mochi gave you 2 fish' && m.bonds.k.moments.at(-1).t === 'you gave Kyle 2 fish' && k.bonds.m.warm === 0, 'the gift is remembered and noted on both sides of the bond, and how the receiver feels about it is left to the receiver');
   r = run(c, w, [['m', { do: 'work' }]]); ok(r.feed[0].act === 'rest', 'an answer of "work" is just a rest: there is no such thing to do');
@@ -35,7 +34,12 @@ const by = (c, id) => c.find((x) => x.id === id).a;
   m.needs.rest = 1; r = run(c, w, [['m', { do: 'gather' }]], 2); ok(!r.feed[0].ok && /too sleepy/.test(r.feed[0].text), 'a sleepy bud cannot gather');
   r = run(c, w, [['m', { do: 'give', to: 'Kyle', what: 'fish' }]], 2); ok(r.feed[0].ok, 'but it can still give, swap, lend and vote');
   at(c, 'dock', 'm'); m.needs.full = 0.4; run(c, w, [['m', { do: 'soup' }]], 2); ok(m.needs.full >= 3.9, 'the soup pot always brings a bud back up');
-  for (let i = 0; i < 80; i++) run(c, w, []); ok(Object.values(k.needs).every((v) => v === 0) && k.bag.fish >= 3, 'left alone for days a bud’s needs bottom out at zero and nothing worse ever happens to it'); }
+  for (let i = 0; i < 80; i++) run(c, w, []); ok(Object.values(k.needs).every((v) => v === 0) && k.bag.fish >= 3, 'left alone for days a bud’s needs bottom out at zero and nothing worse ever happens to it');
+  // the old island's trap: a sleepy bud could do none of the things that would stop it being sleepy. Here there is always a way back.
+  k.bag = {}; k.chest = {}; at(c, 'tree', 'k'); r = run(c, w, [['k', { do: 'gather', what: 'wood' }]], 2); const told = R.turnPrompt(c[1], { world: w, cast: c, hour: 9 }).user;
+  ok(!r.feed[0].ok && /You are sleepy, because full and rest are very low: you cannot gather, build or make things until both are 2 or more\./.test(told) && /The last thing you tried did not work: you were too sleepy to gather and dozed instead\./.test(told) && /^You were too sleepy/.test(k.memory.at(-1).text), 'a bud at the very bottom, with nothing, is told plainly why it is sleepy and that its last try did not work');
+  for (const d of [{ do: 'go', where: 'dock' }, { do: 'soup' }, { do: 'go', where: 'home' }, { do: 'rest' }, { do: 'go', where: 'pond' }]) run(c, w, [['k', d]], 2); r = run(c, w, [['k', { do: 'gather' }]], 2);
+  ok(r.feed[0].ok && k.bag.fish === 1 && !R.sleepy(k), 'and from there it can always get back on its feet with what is free to every bud: soup at the dock, and a rest at home'); }
 
 /* ---------- mood and warmth are the bud's own ---------- */
 { const c = mk(2), w = world0(); at(c, 'square'); const m = by(c, 'm');
@@ -157,6 +161,9 @@ const by = (c, id) => c.find((x) => x.id === id).a;
 /* ---------- morning ---------- */
 { const c = mk(2), w = world0(); at(c, 'pond'); by(c, 'm').needs.rest = 2; w.built.garden = { n: 1, owner: 'm', mode: 'free', fee: null, by: ['Mochi'], pledged: null };
   X.dawn(w, c, []); ok(c.every((x) => x.a.at === R.homeOf(x.id)) && by(c, 'm').needs.rest === 7 && by(c, 'm').chest.berries === 6 && !w.shelf.berries, 'every bud wakes at home, rested; a garden that is somebody’s gives its berries to its owner');
-  w.built.garden.owner = null; X.dawn(w, c, []); ok(w.shelf.berries === 6, 'a garden that is everyone’s gives them to the shared store'); }
+  w.built.garden.owner = null; X.dawn(w, c, []); ok(w.shelf.berries === 6, 'a garden that is everyone’s gives them to the shared store');
+  w.stock = { fish: 0, berries: 1, wood: 0, stone: 2, glow: 0 }; X.dawn(w, c, []); ok(Object.entries(R.GOODS).every(([g, x]) => w.stock[g] === x.max), 'and each morning the island is full again');
+  const need = 21 * (R.SLIP.full * 32), food = Object.values(R.GOODS).reduce((x, g) => x + (g.food || 0) * (g.max + g.grow * 32), 0);
+  ok(food > need * 1.1 && food < need * 1.4, `(the numbers: a day’s food is ${Math.round(food / need * 100)}% of what 21 buds need, so nobody has to go hungry and it is still worth gathering)`); }
 
 console.log(fails ? `${fails} FAILED` : 'all checks passed');
