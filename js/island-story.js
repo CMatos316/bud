@@ -83,6 +83,7 @@ export function createStory(api) {
   function caption(text, secs, score = 5) {
     if (!text) return; const t = now();
     if (t < capUntil - 0.4 && score < capScore) return;   // something weightier is on screen
+    if (api.busy()) return;
     cap.textContent = text; cap.classList.add('show'); capUntil = t + secs; capScore = score;
   }
   function chapter(text) { card.textContent = text; card.classList.add('show'); later(3.2, () => card.classList.remove('show')); }
@@ -191,7 +192,7 @@ export function createStory(api) {
     for (let i = timers.length - 1; i >= 0; i--) if (timers[i].at <= t) { const f = timers[i].fn; timers.splice(i, 1); f(); }
     if (!replaying) while (queue.length && queue[0].at <= t) play(queue.shift().e, false);
     moveFx(dt);
-    if (t > capUntil && cap.classList.contains('show')) { cap.classList.remove('show'); capScore = 0; }
+    if ((t > capUntil || api.busy()) && cap.classList.contains('show')) { cap.classList.remove('show'); capScore = 0; }   // (a card that is open has the bottom of the screen)
     if (!replaying && directing() && t > holdUntil + 2 && t - lastCut > 7 && (!queue.length || queue[0].at - t > 5)) idle();
   }
   return { onIsland, tick, play: (e) => play(e, true), isOn: () => on };
