@@ -21,6 +21,7 @@ import { thanksgivingHello } from '../lib/greeting.js';
 import { whoInvite } from '../lib/whoinvite.js';
 import { allSheets } from '../lib/sheet.js';
 import { agentsView, whisper, homeLife, islandStatus, islandSummary } from '../lib/agents.js';
+import { blankBuds } from '../lib/run.js';
 import { waitUntil } from '@vercel/functions';
 
 const json = (data, status = 200) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } });
@@ -139,6 +140,14 @@ export async function GET(request) {
         porch: porches.get(d.id) || [],
       };
     }).filter((b) => b.r.length === 64);
+    // The living island (lib/agents.js). During a run of the terrarium the blank buds live on it too (lib/run.js): they
+    // have a name, a plain round look, and nothing a member's bud has (no notes, friends, wardrobe or doodles).
+    const islandNow = await agentsView(me).catch((err) => { console.error('agents view failed:', err); return null; });
+    if (islandNow) {
+      const round = Array.from({ length: 64 }, (_, i) => { const a = (i / 64) * Math.PI * 2; return [Math.round(Math.cos(a) * 580) / 10, Math.round(Math.sin(a) * 560) / 10]; });
+      for (const b of await blankBuds().catch(() => [])) if (islandNow.agents[b.id]) list.push({ id: b.id, isMe: false, ownerName: null, r: round, eyeRel: { x: 0, y: -8 }, eyeR: 16, eyes: 'classic', trueName: b.name, nickname: '', voice: 0, paint: null,
+        stickies: [], myNote: null, friend: false, wear: wearing([], undefined), common: null, hobby: hobbyOf(b.id), hobbyLabel: HOBBY_LABEL[hobbyOf(b.id)], sheet: null, porch: [], blank: true });
+    }
     const budNames = new Map(list.map((b) => [b.id, b.nickname || b.trueName]));
     // The town: every bud's home and the lanes between them (lib/town.js), saved so homes never move.
     // If it can't be worked out the island simply shows without it. TOWN=off turns it off for everyone;
@@ -200,7 +209,7 @@ export async function GET(request) {
       },
       buds: list,
       // the living island (lib/agents.js): where each bud is, what it just did and said, and what just happened
-      island: await agentsView(me).catch((err) => { console.error('agents view failed:', err); return null; }),
+      island: islandNow,
       town,
       // the friendship tree: which buds are friends (as bud ids; the island shows bud names), newest last
       friendships: allFriends.docs.map((f) => ({ a: f.get('members')[0], b: f.get('members')[1], since: f.get('since')?.toMillis() ?? 0 }))

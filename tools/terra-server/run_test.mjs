@@ -72,7 +72,9 @@ AI.calls.length = 0; quick(); r = await A.runTurn({ now: t0 + 10 * 60e3, force: 
 /* ---------- the island page ---------- */
 { const v = await A.agentsView('101');
   ok(v.run.kind === 'rehearsal' && v.run.day === 1 && Object.keys(v.agents).length === 7 && v.agents['blank-1'].group === 'blank' && v.agents['101'].home.shape === 'tent' && v.agents['101'].wealth.total === 3 && v.agents['101'].mood.word === 'calm' && v.agents['101'].bonds[0].id === '102' && 'whisper' in v.agents['101'] && !('whisper' in v.agents['102']), 'the page is given each bud’s place, mood, home, what it has and who it is close to; a whisper only to the member who sent it');
-  ok(v.events.some((e) => e.k === 'talk' && e.at && e.lines) && Array.isArray(v.storylines) && v.feed.length > 0, 'and the typed events the story is acted out from');
+  ok(v.events.some((e) => e.k === 'talk' && e.at > 1e12 && e.place === 'square' && e.lines) && Array.isArray(v.storylines) && v.feed.length > 0, 'and the typed events the story is acted out from, each with its time and its place');
+  const hi = v.highlights.find((h) => h.k === 'talk');
+  ok(hi && hi.line === 'Mochi and Kyle talk.' && hi.lines.length === 3 && hi.s >= 5 && v.highlights.some((h) => h.k === 'dawn' && h.line === 'Day 1 begins.') && !v.highlights.some((h) => h.k === 'rest' || h.k === 'gather'), 'the moments that matter are kept, each as one plain line, for someone who was away');
   const h = await A.homeLife('101'); ok(h && h.shape === 'tent' && h.step === 0 && h.at === 'square' && !h.in, 'a home’s own page is told what the home has become and whether its bud is in'); }
 
 /* ---------- more buds than fit in one document ---------- */
