@@ -32,12 +32,12 @@ export const maxDuration = 150;   // a turn of the island waits on one model cal
 export async function GET(request) {
   const secret = (process.env.CRON_SECRET || '').trim();
   if (secret && request.headers.get('authorization') !== `Bearer ${secret}`) return new Response('nope', { status: 401 });
-  // every half hour: one turn of the living island (lib/agents.js). It keeps its own clock, so extra calls do nothing.
+  // every two minutes: one turn of the living island (lib/agents.js). It keeps its own clock, so extra calls do nothing.
   if (new URL(request.url).searchParams.get('turn') === '1') {
     try {
       // (this is called every minute; the island decides for itself whether a turn is due)
       const r = await runTurn();
-      const drafted = r.ran && !r.fast ? await draftMissing(3).catch((err) => { console.error('sheet drafts failed:', err); return -1; }) : 0;   // newcomers join within the hour
+      const drafted = r.ran && r.turn % 15 === 0 ? await draftMissing(3).catch((err) => { console.error('sheet drafts failed:', err); return -1; }) : 0;   // newcomers join within the hour
       return Response.json({ ...r, drafted });
     } catch (err) { console.error('island turn failed:', err); return Response.json({ ran: false, error: 'failed' }, { status: 500 }); }
   }

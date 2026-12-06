@@ -38,7 +38,7 @@ export async function GET(request) {
     // (asking is also how the island knows somebody is watching, which quickens its turns: lib/agents.js)
     if (new URL(request.url).searchParams.get('island') === 'status') return new Response(JSON.stringify(await islandStatus(), null, 2), { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
     // what the buds have been doing so far, read back from the record (read-only)
-    if (new URL(request.url).searchParams.get('island') === 'summary') return new Response(JSON.stringify(await islandSummary(), null, 2), { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
+    if (new URL(request.url).searchParams.get('island') === 'summary') return new Response(JSON.stringify(await islandSummary(String(new URL(request.url).searchParams.get('run') || '').slice(0, 40) || null), null, 2), { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
     if (new URL(request.url).searchParams.get('island') === '1') { await touchWatch().catch(() => {}); return json({ island: await agentsView(me) }); }
     // a one-off hello from Bud to the server (lib/greeting.js)
     if (new URL(request.url).searchParams.get('greet') === 'thanksgiving') { const r = await thanksgivingHello(me); return json(r, r.status || 200); }
