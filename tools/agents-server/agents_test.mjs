@@ -239,4 +239,10 @@ ok(O.channelFrom('https://canary.discord.com/channels/1503574884117123134/157864
 { process.env.ISLAND_ADMIN_CHANNEL_ID = '123456789012345678'; const st = await A.islandStatus(Date.parse('2026-12-16T18:00:00Z'));
   ok(st.turns.number > 0 && /min ago/.test(st.turns.last) && st.buds.withCharacterSheet >= 2 && st.orchestrator.channelVariableSeen && st.orchestrator.channelEndsWith === '5678' && st.orchestrator.channelLooksLikeAnId && st.orchestrator.helloDelivered === false && 'waiting' in st.orchestrator.proposals && st.bill.capUsd === 40, 'the status read-out says whether turns run, who lives there, the bill, and whether the channel is seen and greeted, showing only its last four digits');
   delete process.env.ISLAND_ADMIN_CHANNEL_ID; }
+// the summary of what they have done so far: read-only, built from the record
+{ const before = JSON.stringify([...F.store.entries()]), sm = await A.islandSummary();
+  ok(sm.record.turns > 0 && sm.record.choices > 0 && Object.keys(sm.whatTheyChose).length > 0 && /%\)$/.test(Object.values(sm.whatTheyChose)[0]) && typeof sm.didNotWork.share === 'string' && sm.sheets.total >= 2 && Object.keys(sm.byBud).length >= 2 && sm.islandNow && sm.islandNow.turn > 0, 'the summary counts every choice in the record, by kind, by bud and by day');
+  ok(Object.values(sm.byBud).every((b) => /^\d+ choices: \w+ \d+%/.test(b)) && Array.isArray(sm.talking.neverInATalk) && Object.values(sm.byDay).every((d) => /turns .* choices/.test(d)) && typeof sm.dayNumbers === 'object', 'and says who talks, who gives and what each bud mostly does');
+  ok(JSON.stringify([...F.store.entries()]) === before, 'reading the summary changes nothing in the database');
+  if (process.env.SHOW_SUMMARY) console.log(JSON.stringify(sm, null, 2)); }
 console.log(fails ? `${fails} FAILED` : 'all checks passed');
