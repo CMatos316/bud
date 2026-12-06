@@ -11,7 +11,7 @@ let c = cast(), w = A.newWorld(); w.turn = 1;
 let feed = run(c, w, [['m', { do: 'gather', what: 'fish', why: 'hungry' }]]);
 ok(!feed[0].ok && /nothing grows there/.test(feed[0].text) && !c[0].a.bag.fish, 'you cannot gather where nothing grows (at home)');
 c[0].a.at = 'pond'; c[0].a.needs = { full: 9, cozy: 9, company: 9, purpose: 9 }; feed = run(c, w, [['m', { do: 'gather', why: 'x', say: 'got one!' }]]);
-ok(feed[0].ok && c[0].a.bag.fish === 2 && w.stock.fish === 5 && c[0].a.say === 'got one!', 'a bud who feels well gathers two, and the pond has that many fewer (then one grows back)');
+ok(feed[0].ok && c[0].a.bag.fish === 2 && w.stock.fish === 10 && c[0].a.say === 'got one!', 'a bud who feels well gathers two out of the pond (and by the end of the half hour two have grown back)');
 c[0].a.needs.cozy = 5; feed = run(c, w, [['m', { do: 'gather', why: 'x' }]]); ok(c[0].a.bag.fish === 3, 'a bud who is only okay gathers one');
 w.stock.fish = 0.4; feed = run(c, w, [['m', { do: 'gather', why: 'x' }]]); ok(!feed[0].ok && /none left/.test(feed[0].text) && c[0].a.bag.fish === 3, 'when the fish run out, gathering fails and says so');
 c[0].a.needs.full = 4; let full = 4; run(c, w, [['m', { do: 'eat', what: 'fish', why: 'x' }]]); ok(c[0].a.bag.fish === 2 && c[0].a.needs.full > full + 2, 'eating uses a fish and fills you');
@@ -22,10 +22,12 @@ feed = run(c, w, [['k', { do: 'talk', to: 'Mochi', say: 'thank you!', why: 'x' }
 feed = run(c, w, [['m', { do: 'give', to: 'Kyle', what: 'glow', why: 'x' }]]); ok(!feed[0].ok && /had none/.test(feed[0].text), 'you cannot give what you do not have, whatever you say');
 feed = run(c, w, [['m', { do: 'soup', why: 'x' }]]); ok(!feed[0].ok, 'soup is only at the dock');
 // sleepy, and the floor
+{ const cc = cast(), ww = A.newWorld(); ww.turn = 1; cc[0].a.at = 'pond'; cc[0].a.needs = { full: 5, cozy: 5, company: 5, purpose: 0 }; const f2 = run(cc, ww, [['m', { do: 'gather', why: 'x' }]]);
+  ok(f2[0].ok && !A.sleepy(cc[0].a) && cc[0].a.bag.fish === 1 && cc[0].a.needs.purpose > 0, 'low purpose alone does not make a bud sleepy: it can still gather, which is what brings purpose back'); }
 c[0].a.needs.full = 0.5; feed = run(c, w, [['m', { do: 'work', why: 'x' }]]); ok(!feed[0].ok && /too sleepy/.test(feed[0].text) && A.sleepy(c[0].a), 'a bud with a very low need is sleepy and cannot work');
 c[0].a.at = 'dock'; run(c, w, [['m', { do: 'soup', why: 'x' }]]); ok(c[0].a.needs.full >= 3.6 && !A.sleepy(c[0].a), 'the soup pot always brings a bud back from sleepy');
 for (let i = 0; i < 60; i++) run(c, w, []); ok(Object.values(c[1].a.needs).every((v) => v === 0) && c[1].a.bag.fish === 1, 'left alone for a long time a bud’s needs bottom out at zero: nothing worse ever happens to it');
-ok(w.stock.fish === 6 && w.stock.glow === 4, 'what was taken grows back to its limit and no further');
+ok(w.stock.fish === 10 && w.stock.glow === 4, 'what was taken grows back to its limit and no further');
 c[0].a.whisper = { text: 'share with kyle', day: 'd', at: 1, used: false }; run(c, w, [['m', { do: 'rest', why: 'x' }]]); ok(c[0].a.whisper.used && c[0].a.whisper.did, 'a whisper is marked used and what the bud did next is kept');
 
 // building together
@@ -35,7 +37,7 @@ c[0].a.at = c[1].a.at = 'well'; feed = run(c, w, [['m', { do: 'build', kind: 'ga
 ok(feed[0].ok && c[0].a.bag.wood === 0 && c[0].a.bag.stone === 1 && c[0].a.bag.glow === 3 && /still needs 1 wood, 1 stone/.test(feed[0].text) && w.projects.garden && !A.has(w, 'garden'), 'starting one takes only what it needs from your bag (four things a turn) and says what is left');
 feed = run(c, w, [['k', { do: 'build', kind: 'garden', why: 'x' }]]);
 ok(feed[0].ok && /finished it/.test(feed[0].text) && A.has(w, 'garden') && !w.projects.garden && w.builders.garden.join() === 'Mochi,Kyle' && c[1].a.bag.wood === 3 && /the garden was finished/.test(c[0].a.memory.at(-1).text), 'a second bud finishes it, both are named as builders, and the others hear');
-for (let i = 0; i < 20; i++) run(c, w, []); ok(w.stock.berries === 12, 'with the garden, more berries grow (12 instead of 8)');
+for (let i = 0; i < 20; i++) run(c, w, []); ok(w.stock.berries === 16, 'with the garden, more berries grow (16 instead of 12)');
 c[0].a.needs = { full: 8, cozy: 8, company: 8, purpose: 8 }; feed = run(c, w, [['m', { do: 'build', kind: 'garden', why: 'x' }]]); ok(!feed[0].ok && /already there/.test(feed[0].text), 'you cannot build a second one');
 // trade
 c = cast(); w = A.newWorld(); w.turn = 9; c[0].a.at = c[1].a.at = 'pond'; c[0].a.bag = { fish: 3 }; c[1].a.bag = { glow: 2 };
@@ -158,8 +160,8 @@ ok((await X.experimentsTick(w, c, mon + 3600e3, { remember: rem })).started === 
 const m0 = X.measure(w, c); ok(m0.buds === 3 && m0.store === 3 && m0.laws === 0 && m0.gini === 0, 'the island is measured in a few numbers for the before and after');
 // what each ongoing experiment changes
 const withExp = (id, extra = {}) => { const ww = A.newWorld(); ww.turn = 60; ww.lastTurnAt = mon; ww.exp = { id, until: mon + 7 * 864e5, ...extra }; return ww; };
-c = three(); w = withExp('lean'); w.stock.fish = 0; turnOn(c, w, []); turnOn(c, w, []); ok(w.stock.fish === 1 && A.expOf(w) === 'lean', 'a lean week: things grow back half as fast');
-w = withExp('plenty'); w.stock.fish = 0; turnOn(c, w, []); ok(w.stock.fish === 2, 'a week of plenty: twice as fast');
+c = three(); w = withExp('lean'); w.stock.fish = 0; turnOn(c, w, []); turnOn(c, w, []); ok(w.stock.fish === 2 && A.expOf(w) === 'lean', 'a lean week: things grow back half as fast');
+w = withExp('plenty'); w.stock.fish = 0; turnOn(c, w, []); ok(w.stock.fish === 4, 'a week of plenty: twice as fast');
 w = withExp('quiet'); c[0].a.at = c[1].a.at = 'pond'; feed = turnOn(c, w, [['m', { do: 'talk', to: 'Kyle', say: 'hello', why: 'x' }], ['k', { do: 'gather', say: 'fish!', why: 'x' }]]); ok(!feed[0].ok && /nobody can speak/.test(feed[0].text) && feed[1].say === '', 'a quiet week: nobody speaks, whatever they try');
 w = withExp('decree'); w.built.storehouse = 1; for (let i = 0; i < 3; i++) turnOn(c, w, [['k', { do: 'gather', why: 'x' }]]); ok(w.store.fish === 2 && w.charter.laws.length === 0, 'a decree: 40% goes to the storehouse though no law says so');
 w = withExp('lean'); w.exp.until = mon - 1; ok(A.expOf(w) === null, 'an experiment stops by itself after its week');
@@ -174,7 +176,7 @@ ok(r.ran && models === [A.DEEP, A.FAST].sort().join() && logDoc.acts.length === 
 // the island's clock: short turns while someone watches
 c = cast(); w = A.newWorld(); w.turn = 1; c[0].a.at = 'pond'; c[0].a.needs = { full: 9, cozy: 9, company: 9, purpose: 9 }; w.stock.fish = 3;
 feed = A.resolve(w, c, new Map([['m', { do: 'gather', why: 'x' }]]), ['m'], 2);
-ok(c[0].a.bag.fish === 2 && c[0].a.busyUntil === 32 && w.clock === 2 && Math.abs(c[0].a.needs.full - (9 - 0.35 * 2 / 30)) < 0.002 && Math.abs(w.stock.fish - (1 + 2 / 30)) < 0.002, 'a two-minute turn is a small step: feelings slip and fish grow back a fifteenth as much, and gathering keeps the bud busy for half an hour');
+ok(c[0].a.bag.fish === 2 && c[0].a.busyUntil === 32 && w.clock === 2 && Math.abs(c[0].a.needs.full - (9 - 0.35 * 2 / 30)) < 0.002 && Math.abs(w.stock.fish - (1 + 2 * 2 / 30)) < 0.002, 'a two-minute turn is a small step: feelings slip and fish grow back a fifteenth as much, and gathering keeps the bud busy for half an hour');
 const wref2 = F.db().collection('guilds').doc('G').collection('meta').doc('agentWorld'), cur2 = (await wref2.get()).data(), t0 = Date.parse('2026-12-16T17:00:00Z');
 await wref2.set({ ...cur2, exp: null, lastTurnAt: t0 - 31 * 60e3, reflected: '2026-12-16', bill: { month: '', usd: 0, calls: 0 }, fast: null });
 AI.queue.push({ do: 'rest', why: 'x' }, { do: 'go', where: 'square', why: 'x' }); r = await A.runTurn({ now: t0 }); ok(r.ran && !r.fast && r.minutes === 30, 'with nobody watching, a turn covers half an hour');
