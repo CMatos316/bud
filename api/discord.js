@@ -1,6 +1,7 @@
 // bud's Discord endpoint. Discord sends every slash command and button click here
 // (Interactions Endpoint URL: https://bud.oqw.one/api/discord).
 import { decide } from '../lib/orchestrator.js';
+import { runButton, chooseHelp } from '../lib/watch.js';
 import { waitUntil } from '@vercel/functions';
 import {
   isValidRequest, discordApi, InteractionType, ResponseType, EPHEMERAL,
@@ -123,6 +124,27 @@ export async function POST(request) {
       const line = r.already ? `Already ${r.already}.` : r.status === 'approved' ? `✅ Approved by ${name}. It reaches the island on the next turn.` : `❌ Rejected by ${name}. The orchestrator won’t offer it again.`;
       return json({ type: ResponseType.UPDATE_MESSAGE, data: { content: `${r.text}\n\n${line}`.slice(0, 1990), components: [], allowed_mentions: { parse: [] } } });
     } catch (err) { console.error('orchestrator decision failed:', err); return privately('hm, that didn’t save. try again in a bit?'); }
+  }
+
+  // starting a run of the terrarium (lib/watch.js): a rehearsal, or the run itself, which asks once more first.
+  // Starting puts the island away and wipes it, which takes a moment: the press is acknowledged, then the message is rewritten.
+  if (interaction.type === InteractionType.MESSAGE_COMPONENT && cid.startsWith('run:')) {
+    const verb = cid.split(':')[1], who = interaction.member?.user || interaction.user || {}, by = { id: who.id || '', name: who.global_name || who.username || 'someone' };
+    if (verb === 'start' || verb === 'cancel') { try { const r = await runButton(verb, by); return json({ type: ResponseType.UPDATE_MESSAGE, data: { content: r.content, components: r.components, allowed_mentions: { parse: [] } } }); } catch (err) { console.error('run button failed:', err); return privately('hm, that didn’t work. try again in a bit?'); } }
+    waitUntil((async () => {
+      let r; try { r = await runButton(verb, by); } catch (err) { console.error('starting a run failed:', err); r = { content: `⚠️ Starting did not work: ${String(err.message).slice(0, 200)}. Nothing was changed if the island still shows as before; try again in a bit.`, components: [] }; }
+      if (r.error) r = { content: r.error, components: [] };
+      await discordApi(`/webhooks/${APP_ID}/${interaction.token}/messages/@original`, { method: 'PATCH', body: { content: r.content, components: r.components, allowed_mentions: { parse: [] } } }).catch(console.error);
+    })());
+    return json({ type: ResponseType.DEFERRED_UPDATE_MESSAGE });
+  }
+  // help chosen for a bud having a hard patch (lib/watch.js): written down now, taken up by the island on its next turn
+  if (interaction.type === InteractionType.MESSAGE_COMPONENT && cid.startsWith('well:')) {
+    try {
+      const [, key, option] = cid.split(':'), who = interaction.member?.user || interaction.user || {}, r = await chooseHelp(key, option, { id: who.id || '', name: who.global_name || who.username || 'someone' });
+      if (r.error) return privately(r.error);
+      return json({ type: ResponseType.UPDATE_MESSAGE, data: { content: `${interaction.message?.content || ''}\n\n${r.line}`.slice(0, 1990), components: [], allowed_mentions: { parse: [] } } });
+    } catch (err) { console.error('choosing help failed:', err); return privately('hm, that didn’t save. try again in a bit?'); }
   }
 
   if (interaction.type === InteractionType.MESSAGE_COMPONENT && interaction.data?.custom_id === 'make_bud') {

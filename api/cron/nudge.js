@@ -12,6 +12,7 @@ import { refs } from '../../lib/firebase.js';
 import { allSheets, draftSheet } from '../../lib/sheet.js';
 import { budPersona } from '../../lib/interview.js';
 import { runTurn } from '../../lib/agents.js';
+import { turnFailed, turnWorked } from '../../lib/watch.js';
 
 // Buds whose person hasn't said who they are yet get a first guess at a character sheet (marked provisional), a few a
 // day, so nobody is left out when the island comes alive. A person's own chat or edit always replaces it.
@@ -36,10 +37,10 @@ export async function GET(request) {
   if (new URL(request.url).searchParams.get('turn') === '1') {
     try {
       // (this is called every minute; the island decides for itself whether a turn is due)
-      const r = await runTurn();
+      const r = await runTurn(); turnWorked();
       const drafted = r.ran && r.turn % 15 === 0 ? await draftMissing(3).catch((err) => { console.error('sheet drafts failed:', err); return -1; }) : 0;   // newcomers join within the hour
       return Response.json({ ...r, drafted });
-    } catch (err) { console.error('island turn failed:', err); return Response.json({ ran: false, error: 'failed' }, { status: 500 }); }
+    } catch (err) { console.error('island turn failed:', err); await turnFailed(err).catch(() => {}); return Response.json({ ran: false, error: 'failed' }, { status: 500 }); }
   }
   try {
     const lock = db().collection('guilds').doc(GUILD_ID).collection('meta').doc('nudge');
