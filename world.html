@@ -593,6 +593,7 @@ import { setExtents, buildMesh, drawEyeStyle, setClock, clamp, inPoly, distToPol
 import { weatherAt, seasonAt, snowCoverAt, groundWetAt, sunTimes, skyHour, forecast } from '/js/seasons.js';
 import { FINDS, ROCK, CARVING, DINNER_DAY, dinnerOn } from '/js/away.js';
 import { makeFind } from '/js/finds3d.js';
+import { createStory } from '/js/island-story.js';
 
 const RM = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0.3 : 1;
 // sound effects and bud voices (js/sound.js); silent stand-in if it didn't load
@@ -944,7 +945,10 @@ function flower(r, x, y, z) {
 const NEW_HOME_MS = 3 * 864e5;   // a newcomer's first days are in a tent
 function makeHome(h) {
   const r = seeded('home:' + h.id), g = new THREE.Group();
-  const kind = h.kind !== 'founder' && Date.now() - h.at < NEW_HOME_MS ? 'tent' : HOME_KINDS[Math.floor(r() * HOME_KINDS.length)];
+  const drawn = HOME_KINDS[Math.floor(r() * HOME_KINDS.length)];   // (always drawn, so a home keeps its colours whatever shape it takes)
+  // during a run of the terrarium a home is the shape its bud has made it: a tent to begin with (lib/rules.js HOME_STEPS)
+  const lived = island && island.agents && island.agents[h.id] && island.agents[h.id].home ? island.agents[h.id].home.shape : null;
+  const kind = lived && HOME_SHAPES[lived] ? lived : h.kind !== 'founder' && Date.now() - h.at < NEW_HOME_MS ? 'tent' : drawn;
   const u = {
     id: h.id, kind, group: g, bounce: 0,
     wall: TM(HOME_WALLS[Math.floor(r() * HOME_WALLS.length)]), roof: TM(HOME_ROOFS[Math.floor(r() * HOME_ROOFS.length)], { roughness: 0.9 }),
@@ -964,6 +968,20 @@ function makeHome(h) {
   g.userData.homeId = h.id;
   town.homes.set(h.id, u); town.taps.push(g);
   return g;
+}
+// A home that has changed shape (its bud put enough into it for the next step) is taken down and put up again, in
+// the same place and the same colours, with a little bounce.
+function remakeHome(id, raise) {
+  const u = town.homes.get(id), h = TOWN && TOWN.homes.find((x) => x.id === id && !x.gone); if (!u || !h || !town.group) return;
+  const i = town.taps.indexOf(u.group); if (i >= 0) town.taps.splice(i, 1);
+  if (u.group.parent) u.group.parent.remove(u.group);
+  const g = makeHome(h), nu = town.homes.get(id); town.group.add(g);
+  nu.wall.color.copy(u.wall.color); nu.roof.color.copy(u.roof.color);
+  if (raise) { nu.bounce = 1; S.play('pop', { gain: 0.5, rate: 0.9 }); }
+}
+function syncHomes(raise) {
+  if (!island || !TOWN || !town.group) return;
+  for (const [id, a] of Object.entries(island.agents)) { const u = town.homes.get(id); if (u && a.home && HOME_SHAPES[a.home.shape] && u.kind !== a.home.shape) remakeHome(id, raise); }
 }
 // once a bud's paint has loaded, its home takes its colors: soft walls, and the roof in its brightest color
 function colorHome(id, img) {
@@ -1299,7 +1317,7 @@ function dinnerTick(dt) {
 function townTick(dt) {
   if (!town.group) return;
   for (const l of town.lit) l.mat.emissiveIntensity = l.day + (l.night - l.day) * NIGHT;
-  ferryTick(dt); dinnerTick(dt); islandTick(dt);
+  ferryTick(dt); dinnerTick(dt); islandTick(dt); story.tick(dt);
   for (const u of town.homes.values()) {
     if (!u.bounce) continue;
     u.bounce = Math.max(0, u.bounce - dt * 2.2);
@@ -2215,6 +2233,7 @@ function eyeColorFor(img, b) {
 async function makeBud(data) {
   const b = setExtents({ r: data.r.map(([x, y]) => ({ x, y })), eyeRel: data.eyeRel, eyeR: data.eyeR });
   const { geom, face } = buildMesh(b);
+  if (!data.paint) { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'); g.fillStyle = '#DCDDE3'; g.fillRect(0, 0, 64, 64); g.fillStyle = '#C9CBD4'; g.fillRect(0, 40, 64, 24); data.paint = c.toDataURL('image/jpeg', 0.8); }   // (a blank bud: plain grey)
   const img = await loadImage(data.paint);
   const s = BUD_SIZE / Math.max(b.w, b.h);
   if (TOWN) colorHome(data.id, img);
@@ -2408,6 +2427,8 @@ function startGreeting(a, b) {
     me.state = 'greet'; me.partner = other; me.timer = 2.4; me.greetCooldown = rand(14, 24);
     me.happyUntil = T + 1.2; me.syv -= 0.09; me.target = null;
   }
+  // (during a run of the terrarium buds say only what they really said: js/island-story.js plays those lines)
+  if (island && island.run && island.run.kind && a.agent) return;
   say(a, (Math.random() < 0.35 && weatherHello()) || pick(HELLOS), 1600);
   setTimeout(() => { if (b.state === 'greet') say(b, pick(HELLOS), 1500); }, 500);
 }
@@ -2572,9 +2593,30 @@ const busy = (b) => !b.placed || b.held || b.pose || b.rush || b.state === 'drop
    happened. Here that shows as where each bud hangs about, what it says out loud now and then, and a "right now" on its
    card. Buds without a sheet yet carry on as before. */
 let island = null, islandSayAt = 12;
-const PLACE_NAMES = { home: 'at home', square: 'in the square', pond: 'at the pond', well: 'in the garden by the well', tree: 'at the big tree', dock: 'at the dock', board: 'at the notice board', works: 'at the works', market: 'at the market' };
+const storyV = new THREE.Vector3();
+const story = createStory({
+  T: () => T,
+  byId: (id) => buds.find((b) => b.data.id === id) || null,
+  nameOf: (id) => { const b = buds.find((x) => x.data.id === id); return b ? nameOf(b) : island && island.agents[id] ? island.agents[id].name : 'a bud'; },
+  bname: (k) => `the ${bName(k).toLowerCase()}`,
+  icon: (what) => GOOD_ICONS[what] || '📦',
+  say: (bud, text, ms) => say(bud, text, ms),
+  seen: (bud) => !!bud && bud.placed && !bud.gameHidden && !bud.indoors,
+  focusOn: (thing, secs) => focusOn(thing, secs),
+  spotOf: (place) => (String(place || '').startsWith('home:') ? homeSpot(String(place).slice(5)) : place ? placeXZ(place) : null) || { x: 0, z: 0 },
+  homeSpot: (id) => homeSpot(id),
+  toScreen: (x, y, z) => { storyV.set(x, y, z).project(camera); return { x: (storyV.x * 0.5 + 0.5) * innerWidth, y: (-storyV.y * 0.5 + 0.5) * innerHeight, on: storyV.z < 1 && Math.abs(storyV.x) < 1.15 && Math.abs(storyV.y) < 1.15 }; },
+  heightOf: (bud) => (bud.height || 1) * (bud.sy || 1) + 0.5,
+  doing: (bud) => (bud.agent ? bud.agent.doing : ''),
+  busy: () => !!(cardBud || cardHome || cardList || composing || photo || game || dinner.stage),
+  open: (bud) => openCard(bud),
+  canvas: () => renderer.domElement,
+});
+const PLACE_NAMES = { home: 'at home', square: 'in the square', pond: 'at the pond', well: 'in the garden by the well', tree: 'at the big tree', dock: 'at the dock', board: 'at the notice board', works: 'at the works', market: 'at the market', shore: 'on the shore', lookout: 'up at the lookout' };
 const BUILDING_NAMES = { garden: 'Garden', workshop: 'Workshop', storehouse: 'Storehouse', stall: 'Market stall', teahouse: 'Tea house', lamp: 'Glow lamp', hall: 'Meeting hall' };
-const NEED_NAMES = { full: 'Full', cozy: 'Cozy', company: 'Company', purpose: 'Purpose' };
+const NEED_NAMES = { full: 'Fed', rest: 'Rested', company: 'Company' };
+const HOME_SHAPE_NAMES = { tent: 'a tent', hut: 'a round hut', burrow: 'a burrow', cottage: 'a cottage', aframe: 'an A-frame', tall: 'a tall house', stilt: 'a house on stilts' };
+const WARM_WORDS = { 3: 'very warm', 2: 'warm', 1: 'friendly', 0: 'neither warm nor cold', '-1': 'cool', '-2': 'cold', '-3': 'very cold' };
 const BASE_ICONS = { fish: '🐟', berries: '🫐', wood: '🪵', glow: '✨', stone: '🪨' };
 // (things the orchestrator has added come with their own names and icons)
 const GOOD_ICONS = new Proxy(BASE_ICONS, { get: (t, k) => t[k] || (island && island.goods && island.goods[k] ? island.goods[k].icon : '') });
@@ -2595,10 +2637,19 @@ function leaveHome(bud) {
   const h = TOWN.homes.find((x) => x.id === bud.indoors && !x.gone); if (h) { bud.x = h.lane.x0; bud.z = h.lane.z0; }
   bud.indoors = null; bud.gameHidden = false; bud.root.visible = true; bud.state = 'idle'; bud.timer = 0.3; bud.target = null;
 }
+// where a place is on the island (not a home)
+function placeXZ(at) {
+  if (!TOWN) return { x: 0, z: 2.6 };
+  const s = TOWN.sites;
+  if (at === 'shore') return { x: WALK_R * 0.6, z: WALK_R * 0.66 };       // the south-east shore, along from the dock
+  if (at === 'lookout') return { x: -WALK_R * 0.62, z: -WALK_R * 0.62 };   // the north-west edge, looking out
+  return agentSpot({ agent: { at }, data: { id: '' } }) || { x: 0, z: 2.6 };
+}
 function agentSpot(bud) {
   if (!TOWN) return null;
   const at = bud.agent.at, s = TOWN.sites;
   if (homeIdOf(bud)) { const h = TOWN.homes.find((x) => x.id === homeIdOf(bud) && !x.gone); return h ? { x: h.lane.x0, z: h.lane.z0 } : { x: 0, z: 0 }; }
+  if (at === 'shore' || at === 'lookout') return placeXZ(at);
   if (at === 'pond') return { x: s.pond.x, z: s.pond.z + s.pond.r + 1.2 };
   if (at === 'well') return { x: s.well.x, z: s.well.z + 1.6 };
   if (at === 'tree') return { x: s.tree.x, z: s.tree.z + 2.2 };
@@ -2614,21 +2665,24 @@ function agentDoing(bud) {
   const hid = homeIdOf(bud);
   if (hid) {   // indoors
     if (island && island.asleep) return '💤 asleep at home';
-    if (hid !== bud.data.id) { const host = buds.find((b) => b.data.id === hid); return `🏠 visiting ${host ? nameOf(host) : 'a friend'}`; }
-    return a.sleepy && !a.ok ? '😴 dozing at home' : a.act === 'rest' ? '🏠 resting at home' : a.act === 'eat' ? '🏠 eating at home' : a.act === 'talk' && other ? `🏠 at home, talking${who}` : '🏠 at home';
+    if (hid !== bud.data.id) { const host = buds.find((b) => b.data.id === hid); return `🏠 visiting ${host ? nameOf(host) : 'a bud'}`; }
+    return a.sleepy && !a.ok ? '😴 dozing at home' : a.act === 'improve' && a.ok ? '🔨 building up its home' : a.act === 'rest' ? '🏠 resting at home' : a.act === 'eat' ? '🏠 eating at home' : (a.act === 'store' || a.act === 'take') && a.ok ? '🧺 at its chest' : a.act === 'talk' && other ? `🏠 at home, talking${who}` : '🏠 at home';
   }
   if (a.sleepy && !a.ok) return '😴 dozing';
   if (!a.ok) return a.sleepy ? '😴 sleepy' : '🤔 thinking';
   const item = a.item || GATHERS[a.at];
   switch (a.act) {
-    case 'gather': return { fish: '🎣 fishing', berries: '🫐 picking berries', wood: '🪵 collecting wood', glow: '✨ gathering glow', stone: '🪨 collecting pebbles' }[item] || '🧺 gathering';
-    case 'eat': return '😋 eating'; case 'soup': return '🥣 having soup';
-    case 'rest': return a.at === 'home' ? '💤 resting at home' : a.at === 'square' ? '🔥 warming up' : a.at === 'market' ? '🍵 having tea' : '💤 resting';
-    case 'work': return '🔧 working'; case 'build': return `🔨 building${a.item ? ` the ${bName(a.item).toLowerCase()}` : ''}`;
+    case 'gather': return ({ fish: '🎣 fishing', berries: '🫐 picking berries', wood: '🪵 collecting wood', glow: '✨ gathering glow', stone: '🪨 collecting stones' }[item] || '🧺 gathering') + who;
+    case 'eat': return `😋 eating${who}`; case 'soup': return '🥣 having soup';
+    case 'rest': return (a.at === 'square' ? '🔥 by the fire' : a.at === 'market' ? '🍵 having tea' : a.at === 'shore' ? '🌊 sitting on the shore' : a.at === 'lookout' ? '🔭 looking out' : '💤 resting') + who;
+    case 'build': return `🔨 building${a.item ? ` the ${bName(a.item).toLowerCase()}` : ''}`;
     case 'craft': return `🧑‍🍳 making ${a.item ? goodName(a.item) : 'something'}`; case 'wish': return '💭 making a wish';
-    case 'talk': return `💬 talking${who}`; case 'give': return `🎁 giving${other ? ` ${nameOf(other)} a gift` : ''}`;
-    case 'offer': return `🤝 offering a swap`; case 'accept': return `🤝 trading${who}`;
-    case 'store': case 'take': return '📦 at the storehouse'; case 'found': return '🚩 starting a group'; case 'join': return '🚩 joining a group';
+    case 'talk': return `💬 talking${who}`; case 'give': return `🎁 giving${other ? ` to ${nameOf(other)}` : ''}`;
+    case 'offer': return '🤝 making an offer'; case 'accept': return `🤝 taking up an offer${other ? ` from ${nameOf(other)}` : ''}`;
+    case 'lend': return `📜 offering${other ? ` ${nameOf(other)}` : ''} a loan`; case 'repay': return '↩️ repaying a loan'; case 'forgive': return '🕊️ easing a loan';
+    case 'promise': return `🤞 promising${other ? ` ${nameOf(other)}` : ''}`; case 'judge': return '⚖️ weighing a promise';
+    case 'use': return `🔑 paying to use the ${a.item ? bName(a.item).toLowerCase() : 'building'}`; case 'fee': return '🏷️ setting its terms';
+    case 'store': return '📦 at the shared store'; case 'take': return '📦 at the shared store'; case 'found': return '🚩 starting a group'; case 'join': return '🚩 joining a group';
     case 'propose': return '📌 pinning a proposal'; case 'vote': return '🗳️ voting'; case 'go': return a.sleepy ? '😴 sleepy' : '👣 just arrived';
   }
   return '';
@@ -2638,6 +2692,7 @@ function agentFocus(bud) {
   const at = bud.agent.at, s = TOWN.sites;
   if (at === 'pond') return s.pond; if (at === 'well') return s.well; if (at === 'tree') return s.tree; if (at === 'board') return s.board;
   if (at === 'works') return s.reserved[0]; if (at === 'market') return s.reserved[1]; if (at === 'dock') return { x: 0, z: WALK_R + 2 };
+  if (at === 'shore') return { x: WALK_R, z: WALK_R * 1.1 }; if (at === 'lookout') return { x: -WALK_R * 1.2, z: -WALK_R * 1.2 };   // looking out to sea, and out over the edge
   return { x: 0, z: 0 };
 }
 function agentAct(bud) {
@@ -2652,7 +2707,7 @@ function agentAct(bud) {
   const dozing = a.sleepy && !a.ok, act = !a.ok ? (dozing ? 'doze' : 'idle') : a.act;
   // with somebody: go and stand by them, and turn to each other
   const other = a.with && buds.find((b) => b.data.id === a.with && b.placed && !b.gameHidden);
-  if (other && ['talk', 'give', 'offer', 'accept'].includes(act) && Math.hypot(other.x - at.x, other.z - at.z) < 6) {
+  if (other && ['talk', 'give', 'offer', 'accept', 'lend', 'promise'].includes(act) && Math.hypot(other.x - at.x, other.z - at.z) < 6) {
     const ang = Math.atan2(bud.z - other.z, bud.x - other.x), spot = { x: other.x + Math.cos(ang) * 1.5, z: other.z + Math.sin(ang) * 1.5 };
     goThenDo(bud, spot, () => { face(other); setAct(bud, { kind: 'agent', until: T + rand(6, 10), next: T + 0.5, bounce: act === 'talk' ? 0.05 : 0.09, every: act === 'talk' ? 1.3 : 2.2, tilt: 0 }); bud.look = other; bud.lookUntil = T + 9; bud.happyUntil = T + 2; if (act !== 'talk') S.play('pop', { gain: 0.25 * near(bud) }); });
     return;
@@ -2663,13 +2718,14 @@ function agentAct(bud) {
   if (act === 'work' || act === 'craft') return pose({ tilt: 0.1, bounce: 0.08, every: 0.9 });
   if (act === 'eat' || act === 'soup') return pose({ tilt: 0.24, bounce: 0.04, every: 0.5, until: T + 6 });           // nibbling
   if (act === 'rest') return pose({ tilt: -0.1, bounce: 0, every: 9 });                                                // sitting back
-  if (act === 'propose' || act === 'vote' || act === 'store' || act === 'take') return pose({ tilt: 0.05, bounce: 0.1, every: 3, until: T + 6 });
+  if (['propose', 'vote', 'store', 'take', 'use', 'fee', 'repay', 'forgive', 'judge'].includes(act)) return pose({ tilt: 0.05, bounce: 0.1, every: 3, until: T + 6 });
   // nothing in particular (just arrived, or it didn't work out): potter about close by
   bud.target = freeSpot(1.3, at, 2.4) || { x: at.x, z: at.z }; bud.state = 'walk'; bud.look = null; bud.rush = false;
 }
 function setIsland(next) {
   island = next || null;
-  if (island) for (const [k, v] of Object.entries({ added: [], chapters: [], wishes: [], recipes: [], goods: {}, offers: [], groups: [], proposals: [], decided: [], built: {}, builders: {}, projects: {}, store: {} })) if (!island[k]) island[k] = v;   // (older answers lack the newer parts)
+  if (island) for (const [k, v] of Object.entries({ added: [], wishes: [], recipes: [], goods: {}, offers: [], groups: [], proposals: [], decided: [], done: [], built: {}, projects: {}, shelf: {}, loans: [], promises: [], storylines: [], events: [], highlights: [], feed: [], agents: {}, counts: {}, charter: { rule: '', laws: [] }, run: {} })) if (!island[k]) island[k] = v;
+  syncHomes(T > 3);
   drawBuildings();
   for (const b of buds) {
     const was = b.agent ? `${b.agent.at}|${b.agent.act}|${b.agent.with}|${b.agent.doing}` : null; b.agent = island && island.agents[b.data.id] || null;
@@ -2679,13 +2735,14 @@ function setIsland(next) {
     if (b.agent && was && was !== `${b.agent.at}|${b.agent.act}|${b.agent.with}|${b.agent.doing}` && !b.held && !b.gameHidden) { if (b.state === 'act' && b.act && (b.act.kind === 'agent' || b.act.kind === 'nap')) endActivity(b, 0.2); else if (b.state === 'idle') b.timer = 0; }
   }
   if (cardBud && !cardList) renderCardBody();
+  story.onIsland(island);
 }
 // What the buds have built stands on the two plots the town kept free (the works to the west, the market to the east),
 // with the garden by the well and glow lamps round the square. Something half built shows as a frame of posts.
 const islandProps = { group: null, key: '' };
 function drawBuildings() {
   if (!TOWN || !town.group) return;
-  const built = island ? island.built : {}, doing = island ? Object.keys(island.projects) : [], key = JSON.stringify([built, doing, island ? island.added.map((b) => b.key) : []]);
+  const B = island ? island.built : {}, built = Object.fromEntries(Object.entries(B).map(([k, v]) => [k, v && typeof v === 'object' ? v.n : v])), doing = island ? Object.keys(island.projects) : [], key = JSON.stringify([B, doing, island ? island.added.map((b) => b.key) : []]);
   if (key === islandProps.key) return; islandProps.key = key;
   if (islandProps.group) { town.group.remove(islandProps.group); for (const o of islandProps.obstacles || []) { const i = obstacles.indexOf(o); if (i >= 0) obstacles.splice(i, 1); } }
   const g = islandProps.group = new THREE.Group(), obs = islandProps.obstacles = []; town.group.add(g);
@@ -2693,6 +2750,11 @@ function drawBuildings() {
   const roof = (w, d, h, col, x, y, z) => { const m = new THREE.Mesh(new THREE.ConeGeometry(Math.hypot(w, d) * 0.56, h, 4), townMat(col)); m.rotation.y = Math.PI / 4; m.scale.set(1, 1, d / w); m.position.set(x, y + h / 2, z); return m; };
   const at = (x, z, ry, make, r = 1.1) => { const b = new THREE.Group(); make(b); b.position.set(x, 0, z); b.rotation.y = ry; g.add(b); const o = { x, z, r }; obstacles.push(o); obs.push(o); };
   const frame = (b, w, d, h) => { for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.add(TBOX(0.09, h, 0.09, wood, sx * w / 2, h / 2, sz * d / 2)); for (const sz of [-1, 1]) b.add(TBOX(w, 0.08, 0.08, wood, 0, h, sz * d / 2)); b.add(TBOX(0.5, 0.36, 0.05, townMat('#FFE98A'), 0, 0.6, d / 2 + 0.05)); };
+  // A flag says whose a building is: its owner's roof colour, or white for everyone's. A yellow board means a fee; a red bar, closed.
+  const mark = (k) => (b) => { const info = B[k]; if (!info || typeof info !== 'object' || k === 'lamp') return; const own = info.owner && town.homes.get(info.owner);
+    b.add(TBOX(0.05, 1.2, 0.05, dark, 1.05, 2.0, -0.5), TBOX(0.52, 0.32, 0.03, own ? own.roof : townMat('#FFFFFF'), 1.33, 2.42, -0.5));
+    if (info.mode === 'fee') b.add(TBOX(0.07, 0.7, 0.07, dark, -1.15, 0.35, 1.05), TBOX(0.5, 0.34, 0.06, townMat('#FFE98A'), -1.15, 0.82, 1.05));
+    if (info.mode === 'closed') b.add(TBOX(1.0, 0.1, 0.06, townMat('#C8553D'), 0, 0.55, 1.05)); };
   const SPOT = { storehouse: [W.x - 1.0, W.z - 0.9, 0.5], workshop: [W.x + 1.0, W.z - 0.6, -0.4], hall: [W.x, W.z + 1.2, 0], stall: [E.x - 0.9, E.z + 0.4, 0.3], teahouse: [E.x + 0.8, E.z - 0.7, -0.5], garden: [s.well.x + 2.0, s.well.z + 0.4, 0.2] };
   const MAKE = {
     storehouse: (b) => { b.add(TBOX(1.9, 1.3, 1.5, townMat('#C9965F'), 0, 0.65, 0), roof(2.1, 1.7, 0.9, '#8A5A3C', 0, 1.3, 0), TBOX(0.6, 0.8, 0.05, dark, 0, 0.4, 0.77)); for (const x of [-0.7, 0.7]) b.add(TBOX(0.4, 0.4, 0.4, wood, x, 0.2, 1.05)); },
@@ -2704,7 +2766,7 @@ function drawBuildings() {
   };
   for (const k of Object.keys(SPOT)) {
     const [x, z, ry] = SPOT[k], face = Math.atan2(-x, -z) + ry * 0.3;
-    if (built[k]) at(x, z, k === 'garden' ? ry : face, MAKE[k], k === 'garden' ? 0.9 : 1.2);
+    if (built[k]) at(x, z, k === 'garden' ? ry : face, (b) => { MAKE[k](b); mark(k)(b); }, k === 'garden' ? 0.9 : 1.2);
     else if (doing.includes(k)) at(x, z, face, (b) => frame(b, 1.5, 1.2, 1.2), 0.9);
   }
   // What the orchestrator has added (lib/orchestrator.js): each has a look made from a kit of parts, and a place it
@@ -2748,7 +2810,7 @@ function drawBuildings() {
     for (let i = 0; i < 60 && !spot; i++) { const a = rng() * Math.PI * 2, r = (c.r || 1.5) + (ab.at === 'pond' ? 2.8 : 1.6) + rng() * (2.2 + i * 0.05), x = c.x + Math.cos(a) * r, z = c.z + Math.sin(a) * r;
       if (Math.hypot(x, z) < WALK_R - 1.5 && Math.hypot(x, z) > (TOWN.squareR || 4) + 1.2 && obstacles.every((o) => Math.hypot(o.x - x, o.z - z) > o.r + 1.5) && TOWN.homes.every((hm) => hm.gone || (Math.hypot(hm.x - x, hm.z - z) > 3.2 && Math.hypot(hm.lane.x0 - x, hm.lane.z0 - z) > 1.8))) spot = { x, z }; }
     if (!spot) continue;
-    at(spot.x, spot.z, Math.atan2(c.x - spot.x, c.z - spot.z), up ? makeAdded(ab.look) : (b) => frame(b, 1.6, 1.3, 1.3), 1.3);
+    at(spot.x, spot.z, Math.atan2(c.x - spot.x, c.z - spot.z), up ? (b) => { makeAdded(ab.look)(b); mark(ab.key)(b); } : (b) => frame(b, 1.6, 1.3, 1.3), 1.3);
   }
   const SQR = TOWN.squareR || 4, lamps = Math.min(3, built.lamp || 0) + (doing.includes('lamp') ? 1 : 0);
   for (let i = 0; i < Math.min(3, lamps); i++) { const a = -0.6 + i * 2.1, x = Math.cos(a) * (SQR + 0.5), z = Math.sin(a) * (SQR + 0.5), done = i < (built.lamp || 0); at(x, z, 0, (b) => { b.add(TBOX(0.1, done ? 1.9 : 1.0, 0.1, dark, 0, done ? 0.95 : 0.5, 0)); if (done) { const l = new THREE.Mesh(new THREE.SphereGeometry(0.2, 10, 8), new THREE.MeshBasicMaterial({ color: 0xFFE9A8 })); l.position.y = 2.0; b.add(l); } }, 0.3); }
@@ -2765,35 +2827,51 @@ function islandTick(dt) {
     if (!b.gameHidden && !game) { b.gameHidden = true; b.root.visible = false; }                   // (a game ended and showed everyone: back in you go)
     b.indoorSlot = inside[b.indoors] = (inside[b.indoors] ?? -1) + 1;
   }
-  islandSayAt -= dt; if (islandSayAt > 0) return; islandSayAt = rand(7, 14);
-  const talkers = buds.filter((b) => b.agent && b.agent.say && !b.gameHidden && b.state !== 'act' && T > (b.saidAt || 0) + 60);
-  if (talkers.length) { const b = pick(talkers); b.saidAt = T; say(b, b.agent.say, 3600); }
+  // (what buds say out loud is played by the story layer, js/island-story.js: each conversation line by line as it happened)
 }
 const ago = (ms) => { const m = Math.max(0, Math.round((Date.now() - ms) / 60e3)); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : `${Math.round(m / 60)} h ago`; };
-// "right now" on a bud's card: where it is, what it did and why, how it feels, what it carries, what it has come to think
+// A bud's card during a run of the terrarium: what it is doing and feeling right now, its day so far, what it has, and
+// who it is close to or cold toward. Keeping the card open keeps the camera on the bud: this is "follow a bud".
 function agentBox(bud) {
   const a = bud.agent; if (!a) return null;
-  const box = el('section', 'now'), d = bud.data;
+  const box = el('section', 'now'), d = bud.data, name = nameOf(bud), other = (id) => buds.find((b) => b.data.id === id);
+  const line = (label, text, cls) => { if (!text) return null; const p = el('p', cls || null); p.append(el('b', null, label + ' '), document.createTextNode(text)); box.append(p); return p; };
   box.append(el('h3', null, a.sleepy ? 'Right now · sleepy' : a.busy ? 'Right now · busy' : 'Right now'));
-  const where = homeIdOf(bud) ? (homeIdOf(bud) === d.id ? 'at home' : `at ${nameOf(buds.find((b) => b.data.id === homeIdOf(bud)) || bud)}’s home`) : PLACE_NAMES[a.at] || a.at;
-  const p = el('p', 'now-did'); p.append(el('b', null, `${where}: `), document.createTextNode(a.doing || '…')); box.append(p);
+  const where = homeIdOf(bud) ? (homeIdOf(bud) === d.id ? 'At home' : `At ${nameOf(other(homeIdOf(bud)) || bud)}’s home`) : (PLACE_NAMES[a.at] || a.at).replace(/^./, (c) => c.toUpperCase());
+  line(`${where}:`, a.doing || '…', 'now-did');
   if (a.say) box.append(el('p', 'now-say', `“${a.say}”`));
   if (a.why) box.append(el('p', 'muted', `Why: ${a.why}`));
+  if (a.mood) line(`Feeling ${a.mood.word}:`, a.mood.why, a.mood.low ? 'mood low' : 'mood');
   const needs = el('div', 'needs');
-  for (const [k, label] of Object.entries(NEED_NAMES)) { const v = a.needs[k] ?? 0, row = el('div', 'need' + (v < 2 ? ' low' : '')), bar = el('i'); bar.style.width = `${Math.round(v * 10)}%`; const track = el('span'); track.append(bar); row.append(el('b', null, label), track); row.setAttribute('aria-label', `${label} ${Math.round(v)} out of 10`); needs.append(row); }
+  for (const [k, label] of Object.entries(NEED_NAMES)) { const v = a.needs[k] ?? 0, row = el('div', 'need' + (v < 2 && k !== 'company' ? ' low' : '')), bar = el('i'); bar.style.width = `${Math.round(v * 10)}%`; const track = el('span'); track.append(bar); row.append(el('b', null, label), track); row.setAttribute('aria-label', `${label} ${Math.round(v)} out of 10`); needs.append(row); }
   box.append(needs);
-  const bag = Object.entries(a.bag).filter(([, n]) => n > 0);
-  box.append(el('p', 'muted', bag.length ? `Carrying: ${bag.map(([k, n]) => `${GOOD_ICONS[k] || ''} ${n} ${goodName(k)}`).join(' · ')}` : 'Carrying nothing.'));
-  if (a.groups && a.groups.length) { const gp = el('p'); gp.append(el('b', null, 'Belongs to: '), document.createTextNode(a.groups.join(' · '))); box.append(gp); }
-  if (a.plan) { const pl = el('p'); pl.append(el('b', null, 'Today’s plan: '), document.createTextNode(a.plan)); box.append(pl); }
-  if (a.beliefs.length) { const det = el('details'), ul = el('ul'); det.append(el('summary', null, `What ${nameOf(bud)} has come to think`)); for (const t of a.beliefs) ul.append(el('li', null, t)); det.append(ul); box.append(det); }
-  if (a.lately.length) { const det = el('details'), ul = el('ul'); det.append(el('summary', null, 'Lately')); for (const t of a.lately.slice().reverse()) ul.append(el('li', null, t.replace(/^You /, `${nameOf(bud)} `).replace(/ You said:/, ' Said:'))); det.append(ul); box.append(det); }
+  if (a.day) line('Today so far:', a.day);
+  // what it has
+  const bag = Object.entries(a.bag).filter(([, n]) => n > 0), w = a.wealth || { total: 0, held: 0, home: 0, buildings: 0, owedToMe: 0, iOwe: 0 };
+  box.append(el('p', 'muted', `${bag.length ? `Carrying ${bag.map(([k, n]) => `${GOOD_ICONS[k] || ''} ${n} ${goodName(k)}`).join(' · ')}` : 'Carrying nothing'}${a.chest ? `, and ${a.chest} thing${a.chest === 1 ? '' : 's'} in its chest` : ''}.`));
+  line('Home:', `${HOME_SHAPE_NAMES[a.home.shape] || 'a home'} (step ${a.home.step + 1} of 4)${a.home.put ? `; ${a.home.put} thing${a.home.put === 1 ? '' : 's'} put towards the next` : ''}.`);
+  const mine = Object.entries(island.built).filter(([, b]) => b.owner === d.id).map(([k, b]) => `the ${bName(k).toLowerCase()}${b.mode === 'fee' ? ` (${b.fee.n} ${goodName(b.fee.what)} a day to use)` : b.mode === 'closed' ? ' (closed to others)' : ' (free to use)'}`);
+  if (mine.length) line('Owns:', mine.join(', ') + '.');
+  line('In all:', `${w.total} thing${w.total === 1 ? '' : 's'}${w.owedToMe ? `, counting ${w.owedToMe} it is owed` : ''}${w.iOwe ? `, less ${w.iOwe} it owes` : ''}.`);
+  if (a.record) line('On the ledger:', a.record + '.');
+  if (a.want) line('Wants:', a.want + (a.wantHow ? ` (${a.wantHow})` : ''));
+  if (a.plan) line('Today’s plan:', a.plan);
+  // who it is close to, and cold toward: its own word for each, and the last thing between them. Tap a name to follow that bud.
+  const bondRow = (b) => { const o = other(b.id), p = el('p', 'bond'), link = el('button', 'linkish', o ? nameOf(o) : 'a bud'); link.type = 'button'; if (o) link.addEventListener('click', () => openCard(o)); p.append(link, document.createTextNode(` (${WARM_WORDS[b.warm] || 'so-so'})${b.why ? `: ${b.why}` : b.last ? `: ${b.last}` : ''}`)); return p; };
+  const warm = a.bonds.filter((b) => b.warm > 0), cold = a.bonds.filter((b) => b.warm < 0), met = a.bonds.filter((b) => b.warm === 0 && b.n > 0);
+  if (warm.length) { box.append(el('h3', null, 'Warm toward')); for (const b of warm) box.append(bondRow(b)); }
+  if (cold.length) { box.append(el('h3', null, 'Cold toward')); for (const b of cold) box.append(bondRow(b)); }
+  if (met.length) { const det = el('details'); det.append(el('summary', null, `Has had to do with ${met.length} other${met.length === 1 ? '' : 's'}`)); for (const b of met) det.append(bondRow(b)); box.append(det); }
+  if (a.days && a.days.length) { const det = el('details'), ul = el('ul'); det.append(el('summary', null, 'Earlier days')); for (const x of a.days.slice().reverse()) ul.append(el('li', null, `Day ${x.d}: ${x.text}`)); det.append(ul); box.append(det); }
+  if (a.beliefs.length) { const det = el('details'), ul = el('ul'); det.append(el('summary', null, `What ${name} has come to think`)); for (const t of a.beliefs) ul.append(el('li', null, t)); det.append(ul); box.append(det); }
+  if (a.lately.length) { const det = el('details'), ul = el('ul'); det.append(el('summary', null, 'Lately')); for (const t of a.lately.slice().reverse()) ul.append(el('li', null, t.replace(/^You and /, `${name} and `).replace(/^You /, `${name} `).replace(/ You said:/, ' Said:').replace(/ You: /g, ` ${name}: `))); det.append(ul); box.append(det); }
+  if (d.blank) box.append(el('p', 'muted', `${name} is one of the blank buds: it was given a name and nothing else, to compare the others against.`));
   if (d.isMe) {   // one whisper a day; the bud may or may not listen, and every whisper is logged
-    const w = a.whisper, today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' }), sent = w && w.day === today;
+    const wsp = a.whisper, today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' }), sent = wsp && wsp.day === today;
     const wrap = el('div', 'whisper');
-    if (sent) wrap.append(el('p', 'muted', `You whispered: “${w.text}”. ${w.used ? `${nameOf(bud)} then ${w.did || 'carried on'}.` : `${nameOf(bud)} will hear it on its next turn.`} One whisper a day.`));
+    if (sent) wrap.append(el('p', 'muted', `You whispered: “${wsp.text}”. ${wsp.used ? `${name} then ${wsp.did || 'carried on'}.` : `${name} will hear it on its next turn.`} One whisper a day.`));
     else {
-      const form = el('form'), input = el('input'), go = el('button', 'btn', 'Whisper'); input.type = 'text'; input.maxLength = 140; input.placeholder = `Whisper to ${nameOf(bud)}…`; input.setAttribute('aria-label', 'A whisper to your bud'); go.type = 'submit';
+      const form = el('form'), input = el('input'), go = el('button', 'btn', 'Whisper'); input.type = 'text'; input.maxLength = 140; input.placeholder = `Whisper to ${name}…`; input.setAttribute('aria-label', 'A whisper to your bud'); go.type = 'submit';
       form.append(input, go); wrap.append(form, el('p', 'muted', 'One a day. It may or may not listen. Whispers are kept in a log.'));
       form.addEventListener('submit', async (e) => {
         e.preventDefault(); const text = input.value.trim(); if (!text) return; go.disabled = true;
@@ -2805,43 +2883,23 @@ function agentBox(bud) {
   }
   return box;
 }
-// "lately on the island": the last things that happened, at the top of the list of all buds
+// The island as a whole, at the top of the list of all buds: what is going on (the storylines), what stands and whose
+// it is, the shared store, the ledger, the Charter, and the last things that happened.
 function islandFeedBox() {
-  if (!island || !island.feed.length) return null;
-  const box = el('section', 'diary'), ul = el('ul');
-  box.append(el('h3', null, `Lately on the island · turn ${island.turn}, ${ago(island.at)}`));
-  box.append(el('p', 'muted', island.fastLeft > 0 ? 'While someone is watching, the island takes a turn every two minutes.' : 'The island has had its fill of quick turns for today, so it is back to one every half hour.'));
-  if (island.chapters.length) {   // the story so far, as the orchestrator tells it each day
-    const last = island.chapters[island.chapters.length - 1], st = el('p'); st.style.cssText = 'margin: 0 0 8px; padding: 9px 11px; border-radius: 10px; background: rgba(123, 108, 246, .12); font-size: 14.5px; line-height: 1.45;';
-    st.append(el('b', null, 'The story so far: '), document.createTextNode(last.text)); box.append(st);
-    if (island.chapters.length > 1) { const det = el('details'), ul = el('ul'); det.style.cssText = 'margin: -2px 0 8px; font-size: 13.5px;'; det.append(el('summary', null, 'Earlier chapters')); for (const c of island.chapters.slice(0, -1).reverse()) ul.append(el('li', null, c.text)); det.append(ul); box.append(det); }
-  }
-  if (island.story) { const x = el('p'); x.style.cssText = 'margin: 0 0 8px; padding: 8px 10px; border-radius: 10px; background: rgba(240, 150, 110, .2); font-size: 14px; line-height: 1.4;'; x.append(el('b', null, `Happening now: ${island.story.title}. `), document.createTextNode(island.story.tell)); box.append(x); }
-  if (island.experiment) { const x = el('p'); x.style.cssText = 'margin: 0 0 8px; padding: 8px 10px; border-radius: 10px; background: rgba(255, 210, 90, .22); font-size: 14px; line-height: 1.4;'; x.append(el('b', null, 'This week’s experiment: '), document.createTextNode(`${island.experiment.title}${island.experiment.who ? ` (${island.experiment.who})` : ''}. We’re watching: ${island.experiment.expect}`)); box.append(x); }
-  for (const f of island.feed.slice(0, 10)) { const li = el('li'), t = el('span'); t.append(el('b', null, f.name), document.createTextNode(` ${f.text}.${f.say ? ` “${f.say}”` : ''}`)); li.append(el('span', 'ico', f.ok ? '•' : '×'), t, el('span', 'when', f.why ? `because: ${f.why}` : '')); ul.append(li); }
-  box.append(ul, el('p', 'muted', `Left to gather: ${Object.entries(island.stock).map(([k, n]) => `${GOOD_ICONS[k] || ''} ${Math.floor(n)} ${k}`).join(' · ')}`));
-  const goods = (o) => Object.entries(o).filter(([, n]) => n > 0).map(([k, n]) => `${GOOD_ICONS[k] || ''} ${n} ${goodName(k)}`).join(' · ');
-  const line = (label, text) => { const p = el('p'); p.style.cssText = 'margin: 6px 0 0; font-size: 14px; line-height: 1.4;'; p.append(el('b', null, label + ' '), document.createTextNode(text)); box.append(p); };
-  const built = Object.entries(island.built).filter(([, n]) => n > 0);
-  if (built.length) line('Built:', built.map(([k, n]) => `${bName(k)}${n > 1 ? ` ×${n}` : ''}${island.builders[k] ? ` (${island.builders[k].join(', ')})` : ''}`).join(' · '));
-  for (const ab of island.added) if (!ab.built && !island.projects[ab.key]) line(`New, and not built yet: ${ab.name}.`, `${ab.about}. Needs ${goods(ab.cost)}.`);
-  for (const rc of island.recipes) line(`Can be made at the ${String(rc.at).toLowerCase()}:`, `${rc.n} ${GOOD_ICONS[rc.out] || ''} ${goodName(rc.out)} from ${goods(rc.in)}`);
-  if (island.wishes.length) line('Wishes:', island.wishes.map((w) => `${w.name}: “${w.text}”`).join(' · '));
-  for (const [k, pr] of Object.entries(island.projects)) line(`Being built: ${bName(k)}.`, `Still needs ${goods(pr.needs)}. So far: ${pr.by.join(', ')}.`);
-  if (island.hasStore) line('In the storehouse:', goods(island.store) || 'nothing');
-  if (island.offers.length) line('Offers:', island.offers.map((o) => `${o.from}: ${o.text}${o.open ? ' (at the stall)' : ''}`).join(' · '));
-  for (const gr of island.groups) line(`${gr.name}:`, `${gr.about}. Members: ${gr.members.map((m) => m.name).join(', ')}.`);
-  if (island.trades) line('Trades so far:', String(island.trades));
-  // the Charter: how votes pass, the laws in force, what is being voted on, and what was just decided
-  const ch = island.charter;
-  if (ch && (ch.laws.length || island.proposals.length || island.decided.length)) {
-    box.append(el('h3', null, 'The Charter'));
-    line('Proposals pass with', ch.rule + '.');
-    for (const l of ch.laws) line(`Law ${l.n}:`, `${l.text}${l.custom ? ' (a custom: only buds can mind it)' : ''}. Proposed by ${l.by}.`);
-    for (const pr of island.proposals) line(`Being voted on (#${pr.n}, from ${pr.by}):`, `${pr.text}. ${pr.yes} yes, ${pr.no} no.`);
-    for (const dd of island.decided) line(dd.passed ? 'Passed:' : 'Did not pass:', `${dd.text} (${dd.yes} yes, ${dd.no} no; from ${dd.by})`);
-    if (island.tithed) line('Collected by the tithe so far:', String(island.tithed));
-  }
+  if (!island || !island.run || !island.run.kind) return null;
+  const box = el('section', 'now'), nm = (id) => { const b = buds.find((x) => x.data.id === id); return b ? nameOf(b) : 'a bud'; };
+  const list = (title, items) => { if (!items.length) return; box.append(el('h3', null, title)); const ul = el('ul'); for (const t of items) ul.append(el('li', null, t)); box.append(ul); };
+  box.append(el('h3', null, `The island · day ${island.run.day || 1}${island.run.kind === 'rehearsal' ? ' (rehearsal)' : ''} · ${island.run.ended ? 'the run is over' : `turn ${island.turn}, ${ago(island.at)}`}`));
+  list('Going on', island.storylines.map((x) => `${x.text}${x.pending ? ` (${x.pending})` : ''}`));
+  list('Standing', Object.entries(island.built).map(([k, b]) => `${bName(k)}${b.n > 1 ? ` ×${b.n}` : ''}: ${b.owner ? `${nm(b.owner)}’s${b.mode === 'fee' ? `, ${b.fee.n} ${goodName(b.fee.what)} a day to use` : b.mode === 'closed' ? ', closed to others' : ', free to use'}` : 'everyone’s'}`));
+  list('Going up', Object.entries(island.projects).map(([k, p]) => `${bName(k)} (${p.owner ? `${nm(p.owner)}’s` : 'everyone’s'}): still needs ${Object.entries(p.needs).map(([g, n]) => `${n} ${goodName(g)}`).join(', ')}`));
+  { const sh = Object.entries(island.shelf).filter(([, n]) => n > 0); const p = el('p'); p.append(el('b', null, 'The shared store: '), document.createTextNode(sh.length ? sh.map(([k, n]) => `${GOOD_ICONS[k] || ''} ${n} ${goodName(k)}`).join(' · ') : 'empty')); box.append(p); }
+  { const left = Object.entries(island.stock || {}).map(([k, n]) => `${GOOD_ICONS[k] || ''} ${Math.floor(n)}`).join(' · '); if (left) { const p = el('p', 'muted'); p.textContent = `Left to gather: ${left}`; box.append(p); } }
+  list('The ledger', [...island.loans.filter((l) => l.state !== 'repaid').slice(-8).map((l) => `${l.text} (${l.state === 'open' ? (l.left > 90 ? `due in about ${Math.round(l.left / 60)} h` : `due in ${Math.max(0, l.left)} min`) : l.state === 'unpaid' ? 'not repaid' : l.state === 'seized' ? 'not repaid; the pledge passed over' : l.state === 'late' ? 'repaid late' : l.state})`),
+    ...island.promises.filter((x) => x.state !== 'kept').slice(-6).map((x) => `${nm(x.from)} promised ${nm(x.to)}: “${x.text}” (${x.state === 'due' ? 'due; not yet judged' : x.state})`)]);
+  list('The Charter', [`Proposals pass with ${island.charter.rule}.`, ...island.charter.laws.map((l) => `${l.n}. ${l.text}${l.custom ? ' (a custom)' : ''}`), ...island.proposals.map((p) => `Open: ${p.text} (from ${p.by}; ${p.yes} yes, ${p.no} no)`), ...island.decided.slice(0, 3).map((x) => `${x.passed ? 'Passed' : 'Did not pass'}: ${x.text} (${x.yes.length} to ${x.no.length})`)]);
+  list('Groups', island.groups.map((g) => `${g.name}: ${g.about} (${g.members.map((m) => m.name).join(', ')})`));
+  list('Lately', island.feed.slice(0, 12).map((f) => `${f.name} ${f.text}${f.say ? ` (“${f.say}”)` : ''}`));
   return box;
 }
 function startActivity(bud) {
@@ -3676,6 +3734,7 @@ function renderCardBody() {
     cardBody.append(back);
   }
   const d = bud.data;
+  if (d.blank) { const now = agentBox(bud); if (now) cardBody.append(now); return; }   // a blank bud has no person: nothing to send it, nobody to befriend
   {   // the way into its home (house.html): a room shaped like the home is from outside
     const hm = town.homes.get(d.id);
     if (hm) { const r = el('div', 'row'), a = el('a', 'btn', d.isMe ? 'Go inside your home' : `Visit ${nameOf(bud)}’s home`); a.href = `/house?of=${encodeURIComponent(d.id)}&k=${hm.kind}`; r.append(a); cardBody.append(r); }
@@ -4167,7 +4226,7 @@ function welcomeBack(mine, lastVisit) {
     mine.onArrive = () => {
       // 3. it says hi, the way you'd expect after however long you've been gone
       mine.lookCameraUntil = T + 6; mine.happyUntil = T + 2.4; mine.syv -= 0.18; mine.timer = 4; mine.held = false;
-      say(mine, greetingFor(lastVisit), 2800);
+      if (!(island && island.run && island.run.kind)) say(mine, greetingFor(lastVisit), 2800);   // (during a run of the terrarium buds say only what they really said)
       const fresh = diary.filter((e) => e.fresh);
       if (OPEN_NOTES) setTimeout(showMyNotes, 900);
       else if (!hasProfile) {
@@ -4187,7 +4246,7 @@ function welcomeBack(mine, lastVisit) {
         if (photo || fb.held) return;
         const a = Math.atan2(fb.z - mine.z, fb.x - mine.x);
         fb.look = mine; fb.lookUntil = T + 2; fb.syv -= 0.1;
-        say(fb, pick(['oh, they’re here!', 'hey!!', 'hi hi!']), 1400);
+        if (!(island && island.run && island.run.kind)) say(fb, pick(['oh, they’re here!', 'hey!!', 'hi hi!']), 1400);
         fb.target = { x: mine.x + Math.cos(a) * 2, z: mine.z + Math.sin(a) * 2 };
         fb.state = 'walk'; fb.greetCooldown = 0; fb.greetOnArrive = mine; fb.rush = true;
         fb.onArrive = () => { fb.lookCameraUntil = T + 2; };
