@@ -18,6 +18,7 @@ import { houseView, houseSet } from '../lib/house.js';
 import { gloamTalk, gloamForget } from '../lib/gloam.js';
 import { dayKey, dinnerOn } from '../js/away.js';
 import { thanksgivingHello } from '../lib/greeting.js';
+import { whoInvite } from '../lib/whoinvite.js';
 import { allSheets } from '../lib/sheet.js';
 import { agentsView, whisper, touchWatch, homeLife, islandStatus, islandSummary } from '../lib/agents.js';
 import { waitUntil } from '@vercel/functions';
@@ -40,6 +41,8 @@ export async function GET(request) {
     // what the buds have been doing so far, read back from the record (read-only)
     if (new URL(request.url).searchParams.get('island') === 'summary') return new Response(JSON.stringify(await islandSummary(), null, 2), { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
     if (new URL(request.url).searchParams.get('island') === '1') { await touchWatch().catch(() => {}); return json({ island: await agentsView(me) }); }
+    // each bud asks its own person for the "who am I?" chat, once (lib/whoinvite.js): a look first, then &send=1
+    if (new URL(request.url).searchParams.get('invite') === 'whoami') { const r = await whoInvite(me, { send: new URL(request.url).searchParams.get('send') === '1' }); return new Response(JSON.stringify(r, null, 2), { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } }); }
     // a one-off hello from Bud to the server (lib/greeting.js)
     if (new URL(request.url).searchParams.get('greet') === 'thanksgiving') { const r = await thanksgivingHello(me); return json(r, r.status || 200); }
     // Lighthouse Rock (/far) only needs your own bud and what you've done there
