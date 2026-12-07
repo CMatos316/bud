@@ -95,7 +95,7 @@ export function createBondMap(api) {
     const felt = (p) => Math.abs(p.ab ? p.ab.warm || 0 : 0) + Math.abs(p.ba ? p.ba.warm || 0 : 0), busy = pairs.length > 30;
     for (const p of [...pairs].sort((x, y) => felt(x) - felt(y))) {
       const A = spots[p.a], B = spots[p.b], mx = (A.x + B.x) / 2, my = (A.y + B.y) / 2, on = near(p), plain = all && !felt(p);
-      const w = lineWidth(p.n) * (plain ? 0.45 : all && busy ? 0.7 : 1), g = sv('g', { opacity: !on ? 0.07 : plain ? (busy ? 0.3 : 0.55) : all ? 0.9 : 0.98 });
+      const w = lineWidth(p.n) * (plain ? (busy ? 0.45 : 0.75) : all && busy ? 0.7 : 1), g = sv('g', { opacity: !on ? 0.07 : plain ? (busy ? 0.3 : 0.75) : all ? 0.9 : 0.98 });
       // (a half where that bud has said nothing either way is drawn quietly when everyone is on the map)
       const wa = p.ab ? p.ab.warm || 0 : 0, wb = p.ba ? p.ba.warm || 0 : 0, quiet = (x) => (all && !plain && !x ? { opacity: 0.32 } : {});
       g.append(sv('line', { x1: A.x, y1: A.y, x2: mx, y2: my, stroke: warmColor(wa), 'stroke-width': w, ...quiet(wa) }), sv('line', { x1: mx, y1: my, x2: B.x, y2: B.y, stroke: warmColor(wb), 'stroke-width': w, ...quiet(wb) }));
