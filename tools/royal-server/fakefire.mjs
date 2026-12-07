@@ -2,12 +2,16 @@
 export const store = new Map();   // path -> data
 let n = 0;
 const clone = (v) => (Array.isArray(v) ? v.map(clone) : v && typeof v === 'object' && !v.toMillis ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, clone(x)])) : v);
+// set(..., { merge: true }) as the real database does it: maps inside maps are merged field by field (a field that is
+// not mentioned stays), while arrays, plain values and empty maps replace what was there.
+const isMap = (v) => !!v && typeof v === 'object' && !Array.isArray(v) && !v.toMillis;
+const merged = (old, d) => { const out = isMap(old) ? { ...old } : {}; for (const [k, v] of Object.entries(d)) out[k] = isMap(v) && Object.keys(v).length && isMap(out[k]) ? merged(out[k], v) : clone(v); return out; };
 class Snap { constructor(ref, d) { this.ref = ref; this.id = ref.id; this._d = d; this.exists = d !== undefined; } data() { return clone(this._d); } get(k) { return this._d?.[k]; } }
 class Doc {
   constructor(path) { this.path = path; this.id = path.split('/').pop(); }
   collection(name) { return new Col(`${this.path}/${name}`); }
   async get() { return new Snap(this, store.get(this.path)); }
-  async set(d, o) { store.set(this.path, o?.merge ? { ...(store.get(this.path) || {}), ...clone(d) } : clone(d)); }
+  async set(d, o) { store.set(this.path, o?.merge ? merged(store.get(this.path) || {}, d) : clone(d)); }
   async update(d) { if (!store.has(this.path)) throw new Error('no doc'); store.set(this.path, { ...store.get(this.path), ...clone(d) }); }
   async delete() { store.delete(this.path); }
 }

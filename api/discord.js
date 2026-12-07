@@ -1,6 +1,6 @@
 // bud's Discord endpoint. Discord sends every slash command and button click here
 // (Interactions Endpoint URL: https://bud.oqw.one/api/discord).
-import { decide } from '../lib/orchestrator.js';
+import { decide, adminChannel } from '../lib/orchestrator.js';
 import { runButton, chooseHelp } from '../lib/watch.js';
 import { waitUntil } from '@vercel/functions';
 import {
@@ -18,6 +18,11 @@ const privately = (content, components) => json({
   type: ResponseType.CHANNEL_MESSAGE,
   data: { content, flags: EPHEMERAL, ...(components ? { components } : {}) },
 });
+
+// The island's own buttons (starting, pausing and ending a run; a building to approve; help for a bud having a hard
+// patch) are only ever posted in the private channel. A press from anywhere else is not acted on.
+const fromPrivate = (interaction) => !adminChannel() || !interaction.channel_id || interaction.channel_id === adminChannel();
+const ELSEWHERE = 'That button only works in the island’s private channel.';
 
 const HELLOS = [
   'hi! I’m bud.',
@@ -117,6 +122,7 @@ export async function POST(request) {
   // the orchestrator's proposals (lib/orchestrator.js): Approve or Reject, in the private channel they were posted to.
   // Whoever can see that channel can decide; the message is rewritten to say who did.
   if (interaction.type === InteractionType.MESSAGE_COMPONENT && cid.startsWith('orc:')) {
+    if (!fromPrivate(interaction)) return privately(ELSEWHERE);
     try {
       const [, verb, id] = cid.split(':'), who = interaction.member?.user || interaction.user || {}, name = who.global_name || who.username || 'someone';
       const r = await decide(id, verb === 'ok', { id: who.id || '', name });
@@ -126,13 +132,16 @@ export async function POST(request) {
     } catch (err) { console.error('orchestrator decision failed:', err); return privately('hm, that didn’t save. try again in a bit?'); }
   }
 
-  // starting a run of the terrarium (lib/watch.js): a rehearsal, or the run itself, which asks once more first.
-  // Starting puts the island away and wipes it, which takes a moment: the press is acknowledged, then the message is rewritten.
+  // starting, pausing and ending a run of the terrarium (lib/watch.js). Starting puts the island away and wipes it,
+  // and the others read and write the database, which can take a moment: the press is acknowledged at once and the
+  // message is rewritten when it is done. (Asking "are you sure?" needs nothing looked up, so it answers directly.)
   if (interaction.type === InteractionType.MESSAGE_COMPONENT && cid.startsWith('run:')) {
-    const verb = cid.split(':')[1], who = interaction.member?.user || interaction.user || {}, by = { id: who.id || '', name: who.global_name || who.username || 'someone' };
+    const verb = cid.split(':')[1], who = interaction.member?.user || interaction.user || {}, by = { id: who.id || '', name: who.global_name || who.username || 'someone' }, mid = interaction.message?.id || null;
+    if (!fromPrivate(interaction)) return privately(ELSEWHERE);
     if (verb === 'start' || verb === 'cancel') { try { const r = await runButton(verb, by); return json({ type: ResponseType.UPDATE_MESSAGE, data: { content: r.content, components: r.components, allowed_mentions: { parse: [] } } }); } catch (err) { console.error('run button failed:', err); return privately('hm, that didn’t work. try again in a bit?'); } }
     waitUntil((async () => {
-      let r; try { r = await runButton(verb, by); } catch (err) { console.error('starting a run failed:', err); r = { content: `⚠️ Starting did not work: ${String(err.message).slice(0, 200)}. Nothing was changed if the island still shows as before; try again in a bit.`, components: [] }; }
+      let r; try { r = await runButton(verb, by, Date.now(), mid); } catch (err) { console.error('run button failed:', verb, err); r = verb === 'rehearsal' || verb === 'confirm' ? { content: `⚠️ Starting did not work: ${String(err.message).slice(0, 200)}. Nothing was changed if the island still shows as before; try again in a bit.`, components: [] } : null; }
+      if (!r) return;   // (a press that could not be written down leaves the message, and its buttons, as they were)
       if (r.error) r = { content: r.error, components: [] };
       await discordApi(`/webhooks/${APP_ID}/${interaction.token}/messages/@original`, { method: 'PATCH', body: { content: r.content, components: r.components, allowed_mentions: { parse: [] } } }).catch(console.error);
     })());
@@ -140,6 +149,7 @@ export async function POST(request) {
   }
   // help chosen for a bud having a hard patch (lib/watch.js): written down now, taken up by the island on its next turn
   if (interaction.type === InteractionType.MESSAGE_COMPONENT && cid.startsWith('well:')) {
+    if (!fromPrivate(interaction)) return privately(ELSEWHERE);
     try {
       const [, key, option] = cid.split(':'), who = interaction.member?.user || interaction.user || {}, r = await chooseHelp(key, option, { id: who.id || '', name: who.global_name || who.username || 'someone' });
       if (r.error) return privately(r.error);

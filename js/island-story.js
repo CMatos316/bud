@@ -49,6 +49,10 @@ body.story-live .tag[data-doing]::after { display: none !important; }
 .st-away ul { margin: 0 0 14px; padding: 0; list-style: none; display: grid; gap: 9px; }
 .st-away li { font-size: 14.5px; line-height: 1.4; }
 .st-away li b { display: block; font-size: 12px; font-weight: 600; color: #7A7388; letter-spacing: .02em; }
+.st-away .st-text { margin: 0 0 12px; font-size: 14.5px; line-height: 1.5; }
+.st-away details { margin: 0 0 12px; font-size: 14px; } .st-away summary { cursor: pointer; font-weight: 600; padding: 3px 0; } .st-away details ul { margin-top: 8px; }
+.st-days { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; } .st-days .st-btn { padding: 6px 12px; font-size: 13px; } .st-days .st-btn[aria-current="true"] { background: #2A2030; color: #fff; }
+.st-day { cursor: pointer; color: #2A2030; }
 .st-row { display: flex; gap: 8px; justify-content: flex-end; }
 .st-btn { padding: 9px 16px; border-radius: 999px; border: 0; background: #EEEAF6; color: #2A2030; font-size: 14px; font-weight: 600; }
 .st-btn.primary { background: #7B6CF6; color: #fff; }
@@ -60,8 +64,9 @@ body.story-live .tag[data-doing]::after { display: none !important; }
 export function createStory(api) {
   const $ = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   const style = $('style'); style.textContent = CSS; document.head.append(style);
-  const root = $('div'), top = $('div', 'st-top'), day = $('span', 'st-day'), mode = $('button', 'st-mode', 'Story'), strip = $('div', 'st-strip'), thread = $('div', 'st-thread'), cap = $('div', 'st-cap'), card = $('div', 'st-card'), away = $('div', 'st-away'), fx = $('div', 'st-fx');
-  root.id = 'story'; root.hidden = true; mode.type = 'button'; thread.hidden = true; away.hidden = true; strip.hidden = true;
+  const root = $('div'), top = $('div', 'st-top'), day = $('button', 'st-day'), mode = $('button', 'st-mode', 'Story'), strip = $('div', 'st-strip'), thread = $('div', 'st-thread'), cap = $('div', 'st-cap'), card = $('div', 'st-card'), away = $('div', 'st-away'), fx = $('div', 'st-fx');
+  root.id = 'story'; root.hidden = true; mode.type = 'button'; day.type = 'button'; day.title = 'The days so far';
+  day.addEventListener('click', () => { const all = (island && island.recaps) || []; if (all.length) showRecap(all.at(-1)); else { away.textContent = ''; away.append($('h3', null, 'The days so far'), $('p', 'st-text', 'No day has finished yet. Each morning, the day before is written down here: what happened, plainly, and a line for each bud.')); const row = $('div', 'st-row'), close = $('button', 'st-btn', 'Close'); close.type = 'button'; close.addEventListener('click', () => { away.hidden = true; }); row.append(close); away.append(row); away.hidden = false; } }); thread.hidden = true; away.hidden = true; strip.hidden = true;
   cap.setAttribute('aria-live', 'polite'); fx.setAttribute('aria-hidden', 'true'); away.setAttribute('role', 'dialog'); away.setAttribute('aria-label', 'What happened on the island');
   strip.setAttribute('aria-label', 'What is going on');
   top.append(day, mode); root.append(fx, top, strip, thread, card, cap, away); document.body.append(root);
@@ -83,7 +88,7 @@ export function createStory(api) {
   function caption(text, secs, score = 5) {
     if (!text) return; const t = now();
     if (t < capUntil - 0.4 && score < capScore) return;   // something weightier is on screen
-    if (api.busy()) return;
+    if (api.busy() || !away.hidden) return;               // a card or a panel has the screen
     cap.textContent = text; cap.classList.add('show'); capUntil = t + secs; capScore = score;
   }
   function chapter(text) { card.textContent = text; card.classList.add('show'); later(3.2, () => card.classList.remove('show')); }
@@ -157,21 +162,38 @@ export function createStory(api) {
     if (thing) cut(thing, 9);
   }
 
+  /* ---------- the daily recap: yesterday told plainly (lib/orchestrator.js), with its moments to play back ---------- */
+  function playBack(list, after) {
+    away.hidden = true; replaying = true; let t = 0.4;
+    capUntil = 0; capScore = 0; cap.classList.remove('show');   // (asked for: it takes the screen from whatever caption was up)
+    for (const h of list) { const secs = h.k === 'talk' ? Math.max(6, (h.lines || []).length * LINE_S + 2) : 7; later(t, () => { chapterless(when(h)); play(h, true); }); t += secs + 1; }
+    later(t, () => { replaying = false; caption(after, 4, 9); });
+  }
+  function showRecap(rc) {
+    const all = (island && island.recaps) || [];
+    away.textContent = ''; away.append($('h3', null, `Day ${rc.n}: ${rc.title}`));
+    if (all.length > 1) { const days = $('div', 'st-days'); for (const d of all) { const b = $('button', 'st-btn', `Day ${d.n}`); b.type = 'button'; b.setAttribute('aria-current', String(d.n === rc.n)); b.addEventListener('click', () => showRecap(d)); days.append(b); } away.append(days); }
+    away.append($('p', 'st-text', rc.text));
+    if ((rc.buds || []).length) { const det = $('details'), ul = $('ul'); det.append($('summary', null, 'Each bud’s day')); for (const b of rc.buds) { const li = $('li'); li.append($('b', null, b.name), document.createTextNode(b.line)); ul.append(li); } det.append(ul); away.append(det); }
+    const row = $('div', 'st-row'), close = $('button', 'st-btn', 'Close'); close.type = 'button'; close.addEventListener('click', () => { away.hidden = true; }); row.append(close);
+    if ((rc.moments || []).length) { const go = $('button', 'st-btn primary', 'Play it back'); go.type = 'button'; go.addEventListener('click', () => playBack(rc.moments, 'And now, the island as it is.')); row.append(go); }
+    away.append(row); away.hidden = false;
+  }
+
   /* ---------- "while you were away": the biggest moments missed, played back on the island ---------- */
   const when = (h) => `Day ${h.day}, ${new Date(h.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
   function welcome(is) {
-    let since = 0; try { since = Number(localStorage.getItem('budIslandSeen')) || 0; } catch (e) { /* private window */ }
+    let since = 0, read = ''; try { since = Number(localStorage.getItem('budIslandSeen')) || 0; read = localStorage.getItem('budRecapSeen') || ''; } catch (e) { /* private window */ }
+    // a day has been written down that this person has not been shown: it comes first
+    const last = (is.recaps || []).at(-1), stamp = last ? `${is.run.id || `${is.run.kind}-${is.run.day0}`}:${last.n}` : '';
+    if (last && stamp !== read) { try { localStorage.setItem('budRecapSeen', stamp); } catch (e) { /* fine */ } showRecap(last); return; }
     const missed = (is.highlights || []).filter((h) => h.at > since && h.k !== 'dawn').sort((x, y) => y.s - x.s).slice(0, 5).sort((x, y) => x.at - y.at);
     if (!missed.length || (since && Date.now() - since < 10 * 60e3)) return;
     away.textContent = ''; away.append($('h3', null, since ? 'While you were away' : 'So far on the island'));
     const ul = $('ul'); for (const h of missed) { const li = $('li'); li.append($('b', null, when(h)), document.createTextNode(h.line)); ul.append(li); } away.append(ul);
     const row = $('div', 'st-row'), close = $('button', 'st-btn', 'Close'), go = $('button', 'st-btn primary', 'Play it back'); close.type = go.type = 'button';
     close.addEventListener('click', () => { away.hidden = true; });
-    go.addEventListener('click', () => {
-      away.hidden = true; replaying = true; let t = 0.4;
-      for (const h of missed) { const secs = h.k === 'talk' ? Math.max(6, (h.lines || []).length * LINE_S + 2) : 7; later(t, () => { chapterless(when(h)); play(h, true); }); t += secs + 1; }
-      later(t, () => { replaying = false; caption('And now, the island as it is.', 4, 9); });
-    });
+    go.addEventListener('click', () => playBack(missed, 'And now, the island as it is.'));
     row.append(close, go); away.append(row); away.hidden = false;
   }
   const chapterless = (text) => { day.dataset.live = day.dataset.live || day.textContent; day.textContent = text; later(6.5, () => { if (day.dataset.live) { day.textContent = day.dataset.live; delete day.dataset.live; } }); };
@@ -179,7 +201,7 @@ export function createStory(api) {
   /* ---------- what world.html calls ---------- */
   function onIsland(is) {
     island = is; const live = !!(is && is.run && is.run.kind); root.hidden = !live; document.body.classList.toggle('story-live', live); if (!live) return;
-    const r = is.run, label = r.ended ? 'The run is over' : r.waiting ? `Starts at 8am on ${r.day0}` : `Day ${r.day || 1}${r.kind === 'rehearsal' ? ' · rehearsal' : ''}${is.asleep ? ' · asleep until 8' : ''}`;
+    const r = is.run, label = r.ended ? `The ${r.kind === 'rehearsal' ? 'rehearsal' : 'run'} is over` : r.waiting ? `Starts at 8am on ${r.day0}` : `Day ${r.day || 1}${r.kind === 'rehearsal' ? ' · rehearsal' : ''}${r.paused ? ' · paused' : is.asleep ? ' · asleep until 8' : ''}`;
     if (day.dataset.live) day.dataset.live = label; else day.textContent = label;
     drawStrip(is.storylines || []);
     const fresh = (is.events || []).filter((e) => !seen.has(key(e))); for (const e of fresh) seen.add(key(e));
@@ -192,7 +214,7 @@ export function createStory(api) {
     for (let i = timers.length - 1; i >= 0; i--) if (timers[i].at <= t) { const f = timers[i].fn; timers.splice(i, 1); f(); }
     if (!replaying) while (queue.length && queue[0].at <= t) play(queue.shift().e, false);
     moveFx(dt);
-    if ((t > capUntil || api.busy()) && cap.classList.contains('show')) { cap.classList.remove('show'); capScore = 0; }   // (a card that is open has the bottom of the screen)
+    if ((t > capUntil || api.busy() || !away.hidden) && cap.classList.contains('show')) { cap.classList.remove('show'); capScore = 0; }   // (a card or a panel that is open has the screen)
     if (!replaying && directing() && t > holdUntil + 2 && t - lastCut > 7 && (!queue.length || queue[0].at - t > 5)) idle();
   }
   return { onIsland, tick, play: (e) => play(e, true), isOn: () => on };

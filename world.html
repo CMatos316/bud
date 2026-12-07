@@ -163,7 +163,7 @@ body { transition: background 2s linear; }
   width: max-content; max-width: 220px; text-align: center;
 }
 .bubble::after {
-  content: ""; position: absolute; left: 50%; bottom: -6px; width: 10px; height: 10px; background: inherit;
+  content: ""; position: absolute; left: calc(50% + var(--tail, 0px)); bottom: -6px; width: 10px; height: 10px; background: inherit;
   border-right: 1.5px solid var(--tag-ink); border-bottom: 1.5px solid var(--tag-ink); transform: translateX(-50%) rotate(45deg);
 }
 .bubble.pop { animation: pop .28s cubic-bezier(.3, 1.6, .5, 1); }
@@ -2724,7 +2724,7 @@ function agentAct(bud) {
 }
 function setIsland(next) {
   island = next || null;
-  if (island) for (const [k, v] of Object.entries({ added: [], wishes: [], recipes: [], goods: {}, offers: [], groups: [], proposals: [], decided: [], done: [], built: {}, projects: {}, shelf: {}, loans: [], promises: [], storylines: [], events: [], highlights: [], feed: [], agents: {}, counts: {}, charter: { rule: '', laws: [] }, run: {} })) if (!island[k]) island[k] = v;
+  if (island) for (const [k, v] of Object.entries({ added: [], wishes: [], recipes: [], goods: {}, offers: [], groups: [], proposals: [], decided: [], done: [], built: {}, projects: {}, shelf: {}, loans: [], promises: [], storylines: [], events: [], highlights: [], recaps: [], feed: [], agents: {}, counts: {}, charter: { rule: '', laws: [] }, run: {} })) if (!island[k]) island[k] = v;
   syncHomes(T > 3);
   drawBuildings();
   for (const b of buds) {
@@ -2889,7 +2889,8 @@ function islandFeedBox() {
   if (!island || !island.run || !island.run.kind) return null;
   const box = el('section', 'now'), nm = (id) => { const b = buds.find((x) => x.data.id === id); return b ? nameOf(b) : 'a bud'; };
   const list = (title, items) => { if (!items.length) return; box.append(el('h3', null, title)); const ul = el('ul'); for (const t of items) ul.append(el('li', null, t)); box.append(ul); };
-  box.append(el('h3', null, `The island · day ${island.run.day || 1}${island.run.kind === 'rehearsal' ? ' (rehearsal)' : ''} · ${island.run.ended ? 'the run is over' : `turn ${island.turn}, ${ago(island.at)}`}`));
+  box.append(el('h3', null, `The island · day ${island.run.day || 1}${island.run.kind === 'rehearsal' ? ' (rehearsal)' : ''} · ${island.run.ended ? `the ${island.run.kind === 'rehearsal' ? 'rehearsal' : 'run'} is over` : island.run.paused ? 'paused' : `turn ${island.turn}, ${ago(island.at)}`}`));
+  if (island.recaps.length) { const rc = island.recaps.at(-1); box.append(el('h3', null, `Day ${rc.n}: ${rc.title}`), el('p', null, rc.text)); }
   list('Going on', island.storylines.map((x) => `${x.text}${x.pending ? ` (${x.pending})` : ''}`));
   list('Standing', Object.entries(island.built).map(([k, b]) => `${bName(k)}${b.n > 1 ? ` ×${b.n}` : ''}: ${b.owner ? `${nm(b.owner)}’s${b.mode === 'fee' ? `, ${b.fee.n} ${goodName(b.fee.what)} a day to use` : b.mode === 'closed' ? ', closed to others' : ', free to use'}` : 'everyone’s'}`));
   list('Going up', Object.entries(island.projects).map(([k, p]) => `${bName(k)} (${p.owner ? `${nm(p.owner)}’s` : 'everyone’s'}): still needs ${Object.entries(p.needs).map(([g, n]) => `${n} ${goodName(g)}`).join(', ')}`));
@@ -5304,7 +5305,14 @@ function placeLabels() {
     if (visible) bud.tag.style.transform = `translate(${sx - bud.tag.offsetWidth / 2}px, ${sy - bud.tag.offsetHeight}px) scale(${scale.toFixed(3)})`;
     if (bud.bubble && !bud.bubble.hidden) {
       if (T > bud.bubbleUntil || !visible) bud.bubble.hidden = true;
-      else bud.bubble.style.transform = `translate(${sx - bud.bubble.offsetWidth / 2}px, ${sy - bud.tag.offsetHeight * scale - bud.bubble.offsetHeight - 12}px) scale(${scale.toFixed(3)})`;
+      else {
+        // a bubble that shows at all shows whole: one that would be cut by the side of the screen is moved in, and its
+        // tail still points toward its bud
+        const bw = bud.bubble.offsetWidth, half = bw * scale / 2, fits = sx + half > 0 && sx - half < innerWidth && innerWidth > 2 * half + 16;
+        const cx = fits ? clamp(sx, 8 + half, innerWidth - 8 - half) : sx, reach = Math.max(0, bw / 2 - 16);
+        bud.bubble.style.setProperty('--tail', `${clamp((sx - cx) / scale, -reach, reach).toFixed(1)}px`);
+        bud.bubble.style.transform = `translate(${cx - bw / 2}px, ${sy - bud.tag.offsetHeight * scale - bud.bubble.offsetHeight - 12}px) scale(${scale.toFixed(3)})`;
+      }
     }
   }
 }
