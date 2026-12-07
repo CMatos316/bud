@@ -39,7 +39,8 @@ export async function GET(request) {
     // just the living island's latest (the page asks every half minute while it is open)
     if (new URL(request.url).searchParams.get('island') === 'status') return new Response(JSON.stringify(await islandStatus(), null, 2), { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
     // what the buds have been doing so far, read back from the record (read-only)
-    if (new URL(request.url).searchParams.get('island') === 'summary') return new Response(JSON.stringify(await islandSummary(String(new URL(request.url).searchParams.get('run') || '').slice(0, 40) || null), null, 2), { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
+    // (?run= a run's id, 'before' or 'all'; with none, the run that is going or last went. &day= one island day of it.)
+    if (new URL(request.url).searchParams.get('island') === 'summary') { const sp = new URL(request.url).searchParams; return new Response(JSON.stringify(await islandSummary(String(sp.get('run') || '').slice(0, 40) || 'now', /^\d{1,2}$/.test(sp.get('day') || '') ? Number(sp.get('day')) : null), null, 2), { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } }); }
     if (new URL(request.url).searchParams.get('island') === '1') return json({ island: await agentsView(me) });
     // each bud asks its own person for the "who am I?" chat, once (lib/whoinvite.js): a look first, then &send=1
     if (new URL(request.url).searchParams.get('invite') === 'whoami') { const r = await whoInvite(me, { send: new URL(request.url).searchParams.get('send') === '1' }); return new Response(JSON.stringify(r, null, 2), { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } }); }
