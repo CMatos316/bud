@@ -40,5 +40,13 @@ with sync_playwright() as p:
     ok('Day 1: A loan' not in txt, 'coming back the same day, it is not put in front of you a second time: ' + (txt.replace('\n', ' | ')[:80] or 'no panel'))
     if vis: pg.click('#story .st-away .st-btn:not(.primary)'); pg.wait_for_timeout(400)
     pg.click('#story .st-day'); wait_T(pg, 1); ok('Day 1: A loan, a promise and a first burrow' in pg.inner_text('#story .st-away'), 'but it is always behind the day at the top')
+    # mood in how a bud carries itself: its own word for its mood, nothing worked out for it
+    pg.click('#story .st-away .st-btn:not(.primary)'); pg.wait_for_timeout(400)
+    vm = copy.deepcopy(v1); ids = ['100000', '100001', '100002']
+    vm['agents'][ids[0]]['mood'] = {'word': 'lonely', 'why': 'nobody came by', 'low': True}; vm['agents'][ids[1]]['mood'] = {'word': 'glad', 'why': 'the burrow is done', 'low': False}; vm['agents'][ids[2]]['mood'] = {'word': 'calm', 'why': 'a quiet day', 'low': False}
+    for i in ids: vm['agents'][i].update(at='square', act='go', doing='stayed at the square, by the fire')
+    world['island'] = vm; pg.evaluate('(v) => window.__w.setIsland(v)', vm); wait_T(pg, 6)
+    tilt = pg.evaluate('(ids) => ids.map((id) => { const b = window.__w.buds.find((x) => x.data.id === id); return Math.round((b.tilt || 0) * 1000) / 1000; })', ids)
+    ok(tilt[0] > 0.06 and tilt[1] < 0 and abs(tilt[2]) < 0.02, 'a bud that calls itself low leans as it goes, a glad one stands a little taller, and a calm one stands as ever: %s' % tilt)
     ok(not errs, 'and through all of it the page reports no error: %s' % errs[:4])
     b.close()

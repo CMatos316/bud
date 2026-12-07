@@ -10,6 +10,7 @@
 // All of this is for the people watching. None of it goes back to the buds, and nothing is invented: every caption is
 // built from what the island recorded. What counts as interesting only decides where the camera looks.
 import { lineOf, scoreOf } from '/js/story-lines.js';
+import { createBondMap, MAP_CSS } from '/js/island-map.js';
 
 const CUT_AT = 4;        // an event this weighty gets the camera (when nobody is steering it)
 const CAPTION_AT = 3;    // and one this weighty gets a caption
@@ -35,6 +36,7 @@ body.story-live .tag[data-doing]::after { display: none !important; }
 .st-chip { flex: none; max-width: min(74vw, 330px); padding: 6px 12px 6px 10px; border-radius: 999px; border: 0; background: rgba(255, 255, 255, .86); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); box-shadow: 0 2px 8px rgba(40, 30, 60, .12); font-size: 12.5px; color: #2A2030; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .st-chip::before { content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 7px; background: #9A93A8; }
 .st-chip.loan::before, .st-chip.promise::before { background: #E0A63A; } .st-chip.unpaid::before, .st-chip.cold::before { background: #D2553F; }
+.st-chip.map { font-weight: 600; } .st-chip.map::before { background: none; width: auto; height: auto; margin-right: 6px; content: '◍'; color: #D9622B; font-size: 13px; vertical-align: -1px; }
 .st-chip.build::before, .st-chip.home::before { background: #4FA36C; } .st-chip.vote::before { background: #4A86D8; } .st-chip.low::before { background: #7F8AA8; }
 .st-thread { position: absolute; left: 50%; top: calc(env(safe-area-inset-top, 0px) + 146px); transform: translateX(-50%); width: min(92vw, 440px); padding: 11px 14px; border-radius: 14px; background: rgba(255, 255, 255, .95); box-shadow: 0 6px 22px rgba(40, 30, 60, .2); font-size: 14px; line-height: 1.4; pointer-events: auto; }
 .st-thread[hidden] { display: none; }
@@ -43,7 +45,7 @@ body.story-live .tag[data-doing]::after { display: none !important; }
 .st-cap.show { opacity: 1; transform: translate(-50%, 0); }
 .st-card { position: absolute; left: 50%; top: 38%; transform: translate(-50%, -50%) scale(.96); padding: 14px 30px; border-radius: 22px; background: rgba(34, 28, 46, .78); color: #fff; font-size: 30px; font-weight: 700; letter-spacing: .01em; opacity: 0; transition: opacity .6s ease, transform .6s ease; white-space: nowrap; }
 .st-card.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
-.st-away { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(92vw, 430px); max-height: 76vh; overflow: auto; padding: 18px 18px 14px; border-radius: 20px; background: rgba(255, 255, 255, .97); box-shadow: 0 14px 44px rgba(40, 30, 60, .3); pointer-events: auto; }
+.st-away { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(92vw, 430px); max-height: 76vh; overflow: auto; padding: 18px 18px 14px; border-radius: 20px; background: #fff; box-shadow: 0 14px 44px rgba(40, 30, 60, .3); pointer-events: auto; }
 .st-away[hidden] { display: none; }
 .st-away h3 { margin: 0 0 10px; font-size: 18px; }
 .st-away ul { margin: 0 0 14px; padding: 0; list-style: none; display: grid; gap: 9px; }
@@ -63,7 +65,7 @@ body.story-live .tag[data-doing]::after { display: none !important; }
 
 export function createStory(api) {
   const $ = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
-  const style = $('style'); style.textContent = CSS; document.head.append(style);
+  const style = $('style'); style.textContent = CSS + MAP_CSS; document.head.append(style);
   const root = $('div'), top = $('div', 'st-top'), day = $('button', 'st-day'), mode = $('button', 'st-mode', 'Story'), strip = $('div', 'st-strip'), thread = $('div', 'st-thread'), cap = $('div', 'st-cap'), card = $('div', 'st-card'), away = $('div', 'st-away'), fx = $('div', 'st-fx');
   root.id = 'story'; root.hidden = true; mode.type = 'button'; day.type = 'button'; day.title = 'The days so far';
   day.addEventListener('click', () => { const all = (island && island.recaps) || []; if (all.length) showRecap(all.at(-1)); else { away.textContent = ''; away.append($('h3', null, 'The days so far'), $('p', 'st-text', 'No day has finished yet. Each morning, the day before is written down here: what happened, plainly, and a line for each bud.')); const row = $('div', 'st-row'), close = $('button', 'st-btn', 'Close'); close.type = 'button'; close.addEventListener('click', () => { away.hidden = true; }); row.append(close); away.append(row); away.hidden = false; } }); thread.hidden = true; away.hidden = true; strip.hidden = true;
@@ -152,7 +154,8 @@ export function createStory(api) {
 
   /* ---------- the threads that have started and not finished ---------- */
   function drawStrip(list) {
-    strip.textContent = ''; strip.hidden = !list.length;
+    strip.textContent = ''; strip.hidden = false;
+    { const c = $('button', 'st-chip map', 'Who’s close'); c.type = 'button'; c.title = 'The relationship map: every bud a dot, a line for each pair that have had to do with each other'; c.addEventListener('click', showBonds); strip.append(c); }
     for (const s of list.slice(0, 5)) { const c = $('button', `st-chip ${s.kind}`, s.text); c.type = 'button'; c.setAttribute('role', 'listitem'); c.addEventListener('click', () => openThread(s)); strip.append(c); }
   }
   function openThread(s) {
@@ -161,6 +164,10 @@ export function createStory(api) {
     const a = s.who && api.byId(s.who), b = s.with && api.byId(s.with), thing = a && api.seen(a) ? a : b && api.seen(b) ? b : s.at ? api.spotOf(s.at) : s.who ? api.homeSpot(s.who) : null;
     if (thing) cut(thing, 9);
   }
+
+  /* ---------- the relationship map (js/island-map.js): who is close to whom, in the buds' own words ---------- */
+  const bonds = createBondMap({ nameOf: api.nameOf, close: () => { away.hidden = true; }, follow: (id) => { away.hidden = true; const b = api.byId(id); if (b) api.open(b); } });
+  function showBonds() { thread.hidden = true; away.textContent = ''; away.append(bonds.el); bonds.show(island); away.hidden = false; away.scrollTop = 0; }
 
   /* ---------- the daily recap: yesterday told plainly (lib/orchestrator.js), with its moments to play back ---------- */
   function playBack(list, after) {
@@ -204,6 +211,7 @@ export function createStory(api) {
     const r = is.run, label = r.ended ? `The ${r.kind === 'rehearsal' ? 'rehearsal' : 'run'} is over` : r.waiting ? `Starts at 8am on ${r.day0}` : `Day ${r.day || 1}${r.kind === 'rehearsal' ? ' · rehearsal' : ''}${r.paused ? ' · paused' : is.asleep ? ' · asleep until 8' : ''}`;
     if (day.dataset.live) day.dataset.live = label; else day.textContent = label;
     drawStrip(is.storylines || []);
+    if (!away.hidden && bonds.el.isConnected) bonds.show(is);   // (the map, if it is open, keeps up)
     const fresh = (is.events || []).filter((e) => !seen.has(key(e))); for (const e of fresh) seen.add(key(e));
     if (first) { first = false; welcome(is); }   // (what was already there when the page opened is not replayed as if it were new)
     else schedule(fresh);

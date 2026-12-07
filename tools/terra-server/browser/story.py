@@ -29,7 +29,7 @@ with sync_playwright() as p:
     ok(not errs, 'the page loads with the new island and ten buds (six members, four blank) without an error: %s' % errs[:3])
     k = pg.evaluate('window.__w.kinds()'); ok(len(k) == 10 and all(x == 'tent' for x in k), 'every home is the same tent: %s' % k)
     ok(pg.inner_text('#story .st-day') == 'Day 1 · rehearsal', 'the day is shown: ' + pg.inner_text('#story .st-day'))
-    chips = pg.eval_on_selector_all('#story .st-chip', 'els => els.map(e => e.textContent)'); ok(len(chips) == 2 and 'Liv owes Cesar 3 wood' in chips[0], 'the threads going on are along the top: %s' % chips)
+    chips = pg.eval_on_selector_all('#story .st-chip:not(.map)', 'els => els.map(e => e.textContent)'); ok(len(chips) == 2 and 'Liv owes Cesar 3 wood' in chips[0], 'the threads going on are along the top: %s' % chips)
     away = pg.inner_text('#story .st-away') if pg.is_visible('#story .st-away') else ''
     ok('So far on the island' in away and 'Cesar lends Liv 2 wood' in away and 'Play it back' in away, 'someone opening the page is offered the moments so far: ' + away.replace('\n', ' | ')[:160])
     pg.screenshot(path='s1.png')
@@ -61,6 +61,28 @@ with sync_playwright() as p:
     pg.evaluate('window.__w.openListCard("buds")'); pg.wait_for_timeout(2500); lst = pg.inner_text('#cardBody')
     ok('going on' in lst.lower() and 'the ledger' in lst.lower() and 'The shared store:' in lst and 'Cesar lends Liv 2 wood' in lst, 'the island’s own box lists what is going on, the shared store and the ledger')
     pg.screenshot(path='s5.png'); pg.click('#cardClose'); pg.wait_for_timeout(600)
+    # the relationship map: every bud a dot, a line for each pair that have had to do with each other
+    vb = copy.deepcopy(v2); bd = lambda i, o: next(x for x in vb['agents'][i]['bonds'] if x['id'] == o)
+    bd('100000', '100001').update(warm=1, why='she asked plainly'); bd('100001', '100000').update(warm=2, why='lent me wood when i was short')
+    bd('100000', '100002').update(warm=-1, why='wanted a lot for his berries'); bd('100002', '100000').update(warm=-2, why='haggled over one fish')
+    world['island'] = vb; pg.evaluate('(v) => window.__w.setIsland(v)', vb); wait_T(pg, 1)
+    ok(pg.inner_text('#story .st-strip .st-chip.map') == 'Who’s close', 'the strip of what is going on starts with the way to the relationship map')
+    pg.click('#story .st-chip.map'); wait_T(pg, 1); bm = pg.inner_text('#story .st-away')
+    dots = pg.eval_on_selector_all('#story .bm svg g[role="button"]', 'els => els.length'); lines = pg.eval_on_selector_all('#story .bm svg line[stroke="transparent"]', 'els => els.length')
+    off = pg.eval_on_selector_all('#story .bm svg text', 'els => els.map((t) => { const b = t.getBBox(); return [t.textContent, Math.round(b.x), Math.round(b.x + b.width), Math.round(b.y), Math.round(b.y + b.height)]; }).filter((b) => b[1] < 0 || b[2] > 340 || b[3] < 0 || b[4] > 340)')
+    ok('Who is close to whom' in bm and dots == 10 and lines == 5 and 'Tap a bud, or a line' in bm and 'Warmest: Cesar and Liv' in bm and 'Coldest: Cesar and Kyle' in bm, 'the map shows every bud as a dot and a line for each pair that have had to do with each other, and names the warmest and the coldest: %s dots, %s lines' % (dots, lines))
+    ok(not off, 'every name fits inside the picture: %s' % off)
+    pg.screenshot(path='m1.png')
+    pg.click('#story .bm svg g[aria-label="Cesar"] circle:last-of-type'); pg.wait_for_timeout(500); bm = pg.inner_text('#story .st-away')
+    dim = pg.eval_on_selector_all('#story .bm svg g[stroke-linecap] > g', 'els => els.filter((g) => Number(g.getAttribute("opacity")) < 0.2).length')
+    ok('Follow Cesar' in bm and 'Cesar feels friendly toward Liv (“she asked plainly”). Liv feels warm toward Cesar (“lent me wood when i was short”).' in bm and 'Cesar feels cool toward Kyle' in bm and 'Kyle feels cold toward Cesar (“haggled over one fish”)' in bm and 'day 1: Cesar lent Liv 2 wood' in bm and dim == 2, 'tapping a bud tells how it stands with each bud it has had to do with, both ways round and in their own words, with what passed between them; the other lines fade')
+    pg.screenshot(path='m2.png')
+    pg.dispatch_event('#story .bm svg g[stroke-linecap] > g:nth-child(4) line[stroke="transparent"]', 'click'); pg.wait_for_timeout(400); bm2 = pg.inner_text('#story .st-away'); head = pg.inner_text('#story .bm .bm-who b')
+    lit = pg.eval_on_selector_all('#story .bm svg g[stroke-linecap] > g', 'els => els.filter((g) => Number(g.getAttribute("opacity")) > 0.5).length')
+    ok(' and ' in head and 'Follow' not in bm2 and ' feels ' in bm2 and lit == 1, 'tapping a line tells how those two stand, and only that line stays lit: ' + head)
+    pg.click('#story .bm svg g[aria-label="Cesar"] circle:last-of-type'); pg.wait_for_timeout(400); pg.click('#story .bm .st-btn.primary'); pg.wait_for_timeout(2500)
+    ok(not pg.is_visible('#story .st-away') and pg.is_visible('#card') and 'Cesar' in pg.inner_text('#card'), 'and "Follow" closes the map and goes to that bud')
+    pg.click('#cardClose'); pg.wait_for_timeout(600)
     # a home takes its next step, and a workshop goes up as somebody's own
     v3 = copy.deepcopy(v2); v3['turn'] += 1; v3['agents']['100001']['home'] = {'step': 1, 'shape': 'burrow', 'put': 0}
     v3['built'] = {'workshop': {'n': 1, 'owner': '100002', 'mode': 'fee', 'fee': {'n': 1, 'what': 'berries'}, 'by': ['Kyle'], 'pledged': False, 'at': 'works', 'name': 'the workshop'}, 'lamp': {'n': 1, 'owner': None, 'mode': 'everyone', 'fee': None, 'by': ['Ava'], 'pledged': False, 'at': 'square', 'name': 'a glow lamp'}}
@@ -85,7 +107,7 @@ with sync_playwright() as p:
     ok(not errs, 'and through all of it the page reports no error: %s' % errs[:4])
     b.close()
 from PIL import Image
-for name, files in (('story-a.png', ['s1.png', 's2.png', 's3.png']), ('story-b.png', ['s4.png', 's5.png', 's6.png', 's7.png']), ('story-c.png', ['s3.png', 's5.png', 's6.png']), ('story-d.png', ['s1.png', 's3.png', 's4.png', 's8.png'])):
+for name, files in (('story-a.png', ['s1.png', 's2.png', 's3.png']), ('story-b.png', ['s4.png', 's5.png', 's6.png', 's7.png']), ('story-c.png', ['s3.png', 's5.png', 's6.png']), ('story-d.png', ['s1.png', 's3.png', 's4.png', 's8.png']), ('story-e.png', ['m1.png', 'm2.png'])):
     im = Image.new('RGB', (390 * len(files), 844), 'white')
     for i, f in enumerate(files): im.paste(Image.open(f).resize((390, 844)), (i * 390, 0))
     im.save(name)

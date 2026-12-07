@@ -2528,10 +2528,10 @@ function updateBud(bud, dt) {
           startGreeting(bud, o); return;
         }
       }
-      const m = Math.hypot(mx, mz) || 1;
-      const sp = bud.pose || bud.rush ? bud.speed * 1.8 : bud.speed;
+      const m = Math.hypot(mx, mz) || 1, pace = carry(bud).pace;   // (a bud that is low trudges; a glad one is quick on its feet)
+      const sp = (bud.pose || bud.rush ? bud.speed * 1.8 : bud.speed) * pace;
       moveSmoothly(bud, mx / m * sp, mz / m * sp, dt);
-      bud.hopPhase += dt * 8.5;   // little hops (walkShape squashes each landing)
+      bud.hopPhase += dt * 8.5 * pace;   // little hops (walkShape squashes each landing)
     }
   } else if (bud.state === 'act') {
     updateActivity(bud, dt);
@@ -2573,7 +2573,7 @@ function updateBud(bud, dt) {
   const sy = bud.shape < 0 ? Math.max(Math.min(bud.sy, 0.8), bud.sy + bud.shape) : bud.sy + bud.shape;
   bud.squash.scale.set(2 - sy, sy, 2 - sy);
   // lean back to look at the sky, forward to peek over the edge or smell a flower
-  const wantTilt = bud.state === 'act' && bud.act ? bud.act.tilt || 0 : 0;
+  const wantTilt = (bud.state === 'act' && bud.act ? bud.act.tilt || 0 : 0) + (bud.state === 'act' && bud.act && bud.act.kind === 'nap' ? 0 : carry(bud).lean);
   bud.tilt = (bud.tilt || 0) + (wantTilt - (bud.tilt || 0)) * Math.min(1, dt * 4);
   bud.squash.rotation.x = bud.tilt;
   const airborne = bud.y + hopY;
@@ -2695,6 +2695,11 @@ function agentFocus(bud) {
   if (at === 'shore') return { x: WALK_R, z: WALK_R * 1.1 }; if (at === 'lookout') return { x: -WALK_R * 1.2, z: -WALK_R * 1.2 };   // looking out to sea, and out over the edge
   return { x: 0, z: 0 };
 }
+// How a bud carries itself follows its own word for its mood (never a mood worked out for it): low, and it trudges,
+// leaning forward and bobbing less; glad, and it is quick on its feet. Any other mood is carried the ordinary way.
+const GLAD_MOODS = new Set(['glad', 'proud', 'hopeful', 'grateful']);
+const CARRY = { plain: { lean: 0, bob: 1, pace: 1, beat: 1 }, low: { lean: 0.11, bob: 0.55, pace: 0.72, beat: 1.4 }, glad: { lean: -0.03, bob: 1.35, pace: 1.12, beat: 0.82 } };
+const carry = (bud) => { const m = bud.agent && bud.agent.mood; return !m ? CARRY.plain : m.low ? CARRY.low : GLAD_MOODS.has(m.word) ? CARRY.glad : CARRY.plain; };
 function agentAct(bud) {
   const a = bud.agent, at = agentSpot(bud), far = Math.hypot(bud.x - at.x, bud.z - at.z) > 4.5;
   if (homeIdOf(bud) && !(ferry.stage && ferry.bud === bud)) {   // home (its own or a friend's): up to the door and in
@@ -3039,7 +3044,7 @@ function updateActivity(bud, dt) {
   const a = bud.act;
   if (!a) { endActivity(bud); return; }
   if (a.kind === 'agent') {   // acting out what the island says it is doing: a lean, and a little bob in time with the work
-    if (a.bounce && T > a.next) { bud.syv -= a.bounce; a.next = T + a.every * rand(0.85, 1.2); }
+    if (a.bounce && T > a.next) { const c = carry(bud); bud.syv -= a.bounce * c.bob; a.next = T + a.every * c.beat * rand(0.85, 1.2); }
     if (T > a.until) endActivity(bud, rand(0.6, 2));
     return;
   }

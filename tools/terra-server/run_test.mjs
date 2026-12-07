@@ -85,6 +85,11 @@ AI.calls.length = 0; quick(); r = await A.runTurn({ now: t0 + 10 * 60e3, force: 
   const c1 = get('meta/agentCast1'), late = Object.keys(c1.agents)[0]; c1.agents[late].bag = { glow: 5 }; F.store.set(`${G}/meta/agentCast1`, c1);
   quick(16); r = await A.runTurn({ now: t0 + 16 * 60e3, force: true });
   ok(r.buds === 16 && agents()[late].bag.glow === 5 && Object.keys(agents()).length === 16 && agents()['101'].bonds['102'].warm === 1, 'and every bud, in whichever document, is the same bud on the next turn');
+  // the island page is given every bond for the relationship map: the ten strongest in full, the rest as who and how warm
+  { const c0 = get('meta/agentCast0'), others = Object.keys(agents()).filter((id) => id !== '101' && id !== '102').slice(0, 12);
+    others.forEach((id, i) => { c0.agents['101'].bonds[id] = { warm: i < 3 ? -2 : 0, why: i < 3 ? 'took the last berries' : '', moments: [{ d: 1, t: `you gathered alongside bud ${i}` }], met: 1, cold: i < 3 ? 1 : null, last: 1 }; }); F.store.set(`${G}/meta/agentCast0`, c0);
+    quick(16); await A.runTurn({ now: t0 + 18 * 60e3, force: true }); const bs = (await A.agentsView('101')).agents['101'].bonds;
+    ok(bs.length === 13 && bs.slice(0, 10).every((b) => b.moments.length >= 1) && bs.slice(10).every((b) => b.moments.length === 0 && b.why === '' && b.n === 1 && typeof b.warm === 'number') && Math.abs(bs[0].warm) >= Math.abs(bs[9].warm), 'the island page gets every bond a bud has, strongest first: ten in full, and the rest as who and how warm'); }
   for (let i = 0; i < 9; i++) { F.store.delete(`${G}/buds/2${i}0`); F.store.delete(`${G}/sheets/2${i}0`); }
   quick(); r = await A.runTurn({ now: t0 + 18 * 60e3, force: true }); ok(r.buds === 7 && world().castChunks === 1 && keys('meta/agentCast').length === 1, '(and when buds leave, the spare document is removed)'); }
 
