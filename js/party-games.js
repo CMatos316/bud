@@ -14,7 +14,7 @@ export const COUNT_S = 3.2, ROUND_S = 4;
 export const GAME_INFO = {
   bumper: { name: 'Bumper Buds', how: 'Bump everyone else off the island. It shrinks! Three rounds: a point for every bud you outlast, and one more for winning.', pad: 'Hold it sideways. Steer with your left thumb, dash with your right.' },
   tug: { name: 'Tug of War', how: 'Two teams, one rope. Drag the other side into the mud. Best of three.', pad: 'Tap as fast as you can.' },
-  kart: { name: 'Island Grand Prix', how: 'Three laps round the island in karts. Drift round corners for a boost, pop gift bubbles for something silly, and stay out of the lagoon.', pad: 'Hold it sideways. Point where you want to go, hold Drift on corners, tap the item to use it.' },
+  kart: { name: 'Island Grand Prix', how: 'Three laps round the island in karts. Drift round corners for a boost, pop gift bubbles for something silly, and stay out of the lagoon.', pad: 'Hold it sideways. Slide the stick left and right to steer, or turn on Tilt and steer like a wheel. Hold Drift on corners, tap the item to use it.' },
   heist: { name: 'Acorn Heist', how: 'One of you is the tree. Everyone else steals its acorns and gets them into the baskets. The tree drops pinecones, raises roots and shakes everyone loose. Watch for golden acorns, gusts of wind and a thieving squirrel. Everyone gets a turn as the tree.', pad: 'Collectors: steer, dash, toss. The tree: aim your shadow, drop pinecones, and really shake your phone.' },
   freeze: { name: 'Freeze', how: 'Run while the crab naps. Freeze when it looks, or a wave washes you back to the last sandcastle and leaves you dizzy. First to the campfire wins.', pad: 'Shake your phone to run. Hold still to freeze.' },
 };
@@ -298,6 +298,7 @@ export class Freeze extends Game {
 // Buds from the island fill the grid (CPU drivers) when there aren't enough people, so one person can race.
 export const KART = {
   LAPS: 3, HW: 4.4, SAND: 5, VMAX: 15.5, VSAND: 7, VBOOST: 23.5, ACC: 12, TURN: 2.7, DTURN: 3.6, R: 1.05,
+  DEAD: 0.08, CURVE: 1.7, EASE: 7,           // phone steering: the still middle, how gently it builds, how fast the kart follows
   CHARGE: [0.55, 1.25, 2.1], BOOST: [0.55, 0.95, 1.4], COFFEE: 1.3, PAD: 0.9, SPIN: 1.05, SINK: 0.55, FLOAT: 1.3,
   ROLL: 1.1, RESPAWN: 2.5, NUT_V: 28, NUT_LIFE: 4.5, JELLY_LIFE: 30, SHIELD: 10, GULL: 1.5, WAIT: 15, FILL: 6, CAP: 360, END_S: 3,
 };
@@ -376,8 +377,13 @@ const wrapA = (a) => { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI
 const wrapS = (d, L) => { while (d > L / 2) d -= L; while (d < -L / 2) d += L; return d; };
 
 export class Kart extends Game {
-  // stick x, stick y (as on the phone held sideways: right and down), drift held (0 or 1), items used so far
-  static parse(s) { const [x, y, d, u] = String(s || '').split(','); return { x: clamp(num(x) / 100, -1, 1), y: clamp(num(y) / 100, -1, 1), d: num(d) ? 1 : 0, u: num(u) }; }
+  // stick x, stick y (a direction on the map), drift held (0 or 1), items used so far, and from a phone also the
+  // steering (-100 full left … 100 full right, from the stick or from tilting the phone) and the pedal (1 = go)
+  static parse(s) {
+    const [x, y, d, u, st, g] = String(s || '').split(',');
+    const steer = st == null || st === '' ? null : clamp(num(st) / 100, -1, 1);
+    return { x: clamp(num(x) / 100, -1, 1), y: clamp(num(y) / 100, -1, 1), d: num(d) ? 1 : 0, u: num(u), s: steer, g: num(g) ? 1 : 0 };
+  }
   constructor(rand) {
     super('kart', rand);
     this.track = kartTrack(); this.karts = new Map(); this.cpus = []; this.pool = []; this.shots = []; this.order = [];
@@ -400,7 +406,7 @@ export class Kart extends Game {
       id, cpu: !!cpu, name: cpu ? cpu.name : null, c: cpu ? cpu.c : null, skill: cpu ? cpu.skill : 1, lane: cpu ? (this.rand() - 0.5) * 3 : 0,
       x: g.x, z: g.z, h: g.h, v: 0, slide: 0, turn: 0, dist: g.dist, s: ((g.dist % this.track.L) + this.track.L) % this.track.L, lap: 0, fin: null, place: i + 1,
       drift: 0, charge: 0, boostT: 0, spinT: 0, sinkT: 0, floatT: 0, shieldT: 0, hop: 0, padT: 0, wrongT: 0, hits: 0,
-      item: null, uses: 0, roll: 0, next: null, usedSeen: old ? old.usedSeen : null, prevD: 0, road: 0, surface: 'road', think: 0, want: 0, away: false,
+      item: null, uses: 0, roll: 0, next: null, usedSeen: old ? old.usedSeen : null, prevD: 0, road: 0, surface: 'road', think: 0, want: 0, wheel: 0, away: false,
     };
     this.karts.set(id, k);
     return k;
@@ -474,11 +480,24 @@ export class Kart extends Game {
     if (k.floatT > 0) { k.floatT -= dt; this.track3(k); return; }
     const spun = k.spinT > 0;
     if (spun) k.spinT = Math.max(0, k.spinT - dt);
-    // steering: turn toward where the stick points
-    const mag = Math.hypot(inp.x, inp.y), want = Math.atan2(inp.y, inp.x), delta = mag > 0.25 ? wrapA(want - k.h) : 0;
-    k.want = delta;
+    // steering. A phone sends a steering amount (left/right, like a wheel); the bots, and anything older, send a
+    // direction on the map and the kart turns toward it.
+    const wheel = inp.s != null;
+    const mag = wheel ? (inp.g ? 1 : 0) : Math.hypot(inp.x, inp.y), want = Math.atan2(inp.y, inp.x);
     const grip = clamp(0.35 + k.v / K.VMAX * 0.65, 0.35, 1);
-    let rate = mag > 0.25 ? clamp(delta * 6, -K.TURN, K.TURN) * grip * Math.min(1, mag / 0.6) : 0;
+    let delta, rate;
+    if (wheel) {
+      // a soft middle and a gentle curve: small nudges make small corrections, a full push is a full turn. The kart
+      // eases into the turn rather than snapping, so a twitch of the thumb doesn't throw it across the road.
+      const a = Math.abs(inp.s), w = a < K.DEAD ? 0 : Math.sign(inp.s) * Math.pow((a - K.DEAD) / (1 - K.DEAD), K.CURVE);
+      k.wheel = (k.wheel || 0) + (w - (k.wheel || 0)) * (1 - Math.exp(-K.EASE * dt));
+      delta = k.wheel;
+      rate = k.wheel * K.TURN * grip;
+    } else {
+      delta = mag > 0.25 ? wrapA(want - k.h) : 0;
+      rate = mag > 0.25 ? clamp(delta * 6, -K.TURN, K.TURN) * grip * Math.min(1, mag / 0.6) : 0;
+    }
+    k.want = delta;
     // drifting: press Drift while turning to slide; hold it round the corner to charge a boost; let go to use it
     const pressed = inp.d && !k.prevD; k.prevD = inp.d;
     if (pressed && !spun) { k.hop = 0.22; this.emit('hop', { id: k.id }); }
@@ -489,8 +508,15 @@ export class Kart extends Game {
         if (tier && !spun) { k.boostT = Math.max(k.boostT, K.BOOST[tier - 1]); this.emit('boost', { id: k.id, tier }); }
         k.drift = 0; k.charge = 0;
       } else {
-        const same = Math.sign(delta) === k.drift || Math.abs(delta) < 0.15;
-        rate = k.drift * (same ? clamp(Math.abs(delta) * 6, 1.5, K.DTURN) : 0.8) * grip;
+        let same;
+        if (wheel) {
+          // in a drift, steering into it tightens the slide; steering out of it widens it, nearly to straight
+          const into = k.wheel * k.drift; same = into > -0.2;
+          rate = k.drift * (into >= 0 ? 1.9 + (K.DTURN - 1.9) * into : 1.9 + 1.6 * into) * grip;
+        } else {
+          same = Math.sign(delta) === k.drift || Math.abs(delta) < 0.15;
+          rate = k.drift * (same ? clamp(Math.abs(delta) * 6, 1.5, K.DTURN) : 0.8) * grip;
+        }
         k.charge += dt * (same ? 1 : 0.4);
         k.slide += -k.drift * k.v * 0.5 * dt;          // the back swings out
       }

@@ -4,8 +4,7 @@
 //   - other karts are drawn a little in the past, between two things the TV said, so they glide;
 //   - your own kart is drawn where it must be by now (from its speed and turning), and eased toward each new word
 //     from the TV, so it answers your thumb without waiting the round trip.
-// The stick on a phone is turned by the camera's heading (heading), so pushing up means "ahead" and right means
-// "to my right", whichever way the planet has you facing.
+// Steering from a phone is left/right like a wheel (js/party-pad.js sends it), so it doesn't depend on the camera.
 import { kartTrack, COLORS } from '/js/party-games.js';
 
 const DELAY = 0.13;   // how far in the past other karts are drawn (seconds)

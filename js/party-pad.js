@@ -17,7 +17,7 @@ export async function runPad(room, { onAway } = {}) {
   const me = room.uid;
   let meta = null, st = null, sid = null, go = 0, away = null;
   // the controls: these only ever count up, whatever game is on
-  const ctl = { x: 0, y: 0, dash: 0, taps: 0, steps: 0, drift: 0, uses: 0, shake: 0, c: 0, hold: 0, str: 100 };
+  const ctl = { x: 0, y: 0, held: 0, dash: 0, taps: 0, steps: 0, drift: 0, uses: 0, shake: 0, c: 0, hold: 0, str: 100 };
 
   /* ---------- held sideways ---------- */
   // A controller wants two thumbs, so it's laid out wide. A phone standing upright (and most are locked that way)
@@ -49,17 +49,12 @@ export async function runPad(room, { onAway } = {}) {
 
   /* ---------- sending the controls ---------- */
   let lastSent = '', lastAt = 0, timer = null;
-  // In the kart race your phone shows the road ahead from behind your kart, so the stick is turned with the camera:
-  // up is "ahead", right is "to my right". (The TV takes a direction on the map, as for everyone else.)
-  const stickXY = () => {
-    const h = meta?.game === 'kart' ? view?.heading : null;
-    if (h == null) return [ctl.x, ctl.y];
-    const fwd = -ctl.y, c = Math.cos(h), s = Math.sin(h);
-    return [ctl.x * -s + fwd * c, ctl.x * c + fwd * s];
-  };
+  const stickXY = () => [ctl.x, ctl.y];
   const wire = () => {
     const k = meta?.game, [sx, sy] = stickXY(), xy = `${Math.round(sx * 100)},${Math.round(sy * 100)}`;
-    return k === 'tug' ? String(ctl.taps) : k === 'freeze' ? String(Math.floor(ctl.steps)) : k === 'kart' ? `${xy},${ctl.drift},${ctl.uses}` : k === 'heist' ? `${xy},${ctl.dash},${ctl.shake},${ctl.c},${ctl.hold},${ctl.str}` : `${xy},${ctl.dash}`;
+    // the kart race sends a steering amount, like a wheel (from the stick or from tilting), and whether to go
+    if (k === 'kart') return `0,0,${ctl.drift},${ctl.uses},${Math.round((tilt.on ? tilt.steer : ctl.x) * 100)},${tilt.on || ctl.held ? 1 : 0}`;
+    return k === 'tug' ? String(ctl.taps) : k === 'freeze' ? String(Math.floor(ctl.steps)) : k === 'heist' ? `${xy},${ctl.dash},${ctl.shake},${ctl.c},${ctl.hold},${ctl.str}` : `${xy},${ctl.dash}`;
   };
   function send(now = false) {
     const due = 70 - (performance.now() - lastAt);
@@ -76,12 +71,14 @@ export async function runPad(room, { onAway } = {}) {
     if (m && m.away && m.away !== away) { away = m.away; if (onAway) onAway(); }   // the TV is off to another game
     render();
   });
-  let hits = 0, wasOut = false, kartHits = 0, hStun = false, hGot = 0, hScore = 0, hSeen = false, hTick = false, hFrenzy = false, hCarry = 0;
+  let hits = 0, wasOut = false, kartHits = 0, kartPhase = null, hStun = false, hGot = 0, hScore = 0, hSeen = false, hTick = false, hFrenzy = false, hCarry = 0;
   room.watch('state', (s) => {
     st = s;
     if (s && s.g === 'freeze') { const h = s.hit?.[me] || 0; if (h > hits) buzz([60, 40, 120]); hits = h; } else hits = 0;
     if (s && s.g === 'bumper') { const out = !!s.out?.[me]; if (out && !wasOut) buzz(200); wasOut = out; }
     if (s && s.g === 'kart') { const h = s.hits?.[me] || 0; if (h > kartHits) buzz([50, 30, 90]); kartHits = h; } else kartHits = 0;
+    if (s && s.g === 'kart' && s.phase === 'count' && kartPhase !== 'count') tilt.zero = null;   // find "level" again for the new race
+    kartPhase = s?.phase;
     if (s && s.g === 'heist') {
       const stun = !!s.stun?.[me], got = s.got?.[me] || 0, sc = s.score?.[me] || 0, tree = s.tree === me, tick = !!s.tick, frenzy = !!s.frenzy, carry = s.carry?.[me] || 0;
       if (!hSeen) { hSeen = true; hStun = stun; hGot = got; hScore = sc; hTick = tick; hFrenzy = frenzy; hCarry = carry; }   // joined mid-round: nothing to cheer about yet
@@ -158,7 +155,7 @@ export async function runPad(room, { onAway } = {}) {
     if (!on) { view?.stop(); view = null; return; }
     try {
       const { kartView } = await import('/js/kart-view.js');
-      const v = await kartView(pad, { me, room, roomId: room.room, getState: () => st, onFrame: () => { if (ctl.x || ctl.y) send(); } });
+      const v = await kartView(pad, { me, room, roomId: room.room, getState: () => st, onFrame: () => { if (ctl.x || ctl.y || tilt.on) send(); } });
       if (viewing) view = v; else v.stop();
     } catch (e) { console.error('the race view could not start:', e); pad.classList.remove('kart3d'); }
   }
@@ -236,7 +233,10 @@ export async function runPad(room, { onAway } = {}) {
       const wrap = el('div', 'ctl kartpad'), side = el('div', 'kside');
       const item = el('button', 'kbtn item'); item.type = 'button'; item.id = 'item'; item.append(el('b', null, ''), el('small', null, ''));
       const drift = el('button', 'kbtn drift'); drift.type = 'button'; drift.id = 'drift'; drift.append(el('b', null, 'DRIFT'), el('small', null, 'hold on corners'));
-      side.append(item, drift); wrap.append(makeStick('steer'), side); main.append(wrap);
+      const tb = el('button', 'kbtn tiltbtn'); tb.type = 'button'; tb.id = 'tiltBtn'; tb.addEventListener('click', toggleTilt);
+      side.append(tb, item, drift); wrap.append(makeStick('steer', true), side); main.append(wrap);
+      if (tilt.want && !tilt.on && typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission !== 'function') setTilt(true);   // it was on last time (iPhones need a tap first)
+      tiltLook();
       item.addEventListener('pointerdown', (e) => { e.preventDefault(); useItem(); });
       const on = (e) => { e.preventDefault(); if (e.pointerId != null) try { drift.setPointerCapture(e.pointerId); } catch (x) {} setDrift(1); };
       const off = () => setDrift(0);
@@ -250,20 +250,27 @@ export async function runPad(room, { onAway } = {}) {
     }
   }
   // the thumbstick (Bumper Buds and the kart race): appears wherever the thumb lands
-  function makeStick(label) {
+  // For the kart race (sideways = true) it's a left/right slider: only across counts, and the knob travels further,
+  // so the same thumb movement makes a smaller turn.
+  function makeStick(label, sideways = false) {
     {
       const stick = el('div', 'stick'), base = el('div', 'base'), knob = el('div', 'knob');
-      stick.id = 'stick'; base.append(knob); stick.append(base, el('span', null, label));
-      let pid = null, ox = 0, oy = 0; const R = 58;
+      stick.id = 'stick'; base.append(knob); stick.append(base, el('span', null, label)); if (sideways) stick.classList.add('sideways');
+      let pid = null, ox = 0, oy = 0; const R = sideways ? 78 : 58;
       const place = (x, y) => { knob.style.transform = `translate(${x * R}px, ${y * R}px)`; };
       // (everything here is in the controller's own frame, so it works the same when it's drawn turned)
       stick.addEventListener('pointerdown', (e) => {
         if (pid != null) return; pid = e.pointerId; stick.setPointerCapture(pid); e.preventDefault();
         const r = localBox(stick), [px, py] = local(e.clientX, e.clientY); ox = clamp(px, r.left + R + 8, r.right - R - 8); oy = clamp(py, r.top + R + 8, r.bottom - R - 8);
-        base.style.left = `${ox - r.left}px`; base.style.top = `${oy - r.top}px`; base.classList.add('on'); move(e);
+        base.style.left = `${ox - r.left}px`; base.style.top = `${oy - r.top}px`; base.classList.add('on'); if (sideways && tilt.on) { ctl.held = 1; send(); return; } move(e);
       });
-      const move = (e) => { if (e.pointerId !== pid) return; const [px, py] = local(e.clientX, e.clientY); let x = (px - ox) / R, y = (py - oy) / R; const m = Math.hypot(x, y); if (m > 1) { x /= m; y /= m; } ctl.x = x; ctl.y = y; place(x, y); send(); };
-      const up = (e) => { if (e.pointerId !== pid) return; pid = null; ctl.x = 0; ctl.y = 0; place(0, 0); base.classList.remove('on'); send(true); };
+      stick.place = place;
+      const move = (e) => {
+        if (e.pointerId !== pid) return; const [px, py] = local(e.clientX, e.clientY); let x = (px - ox) / R, y = (py - oy) / R;
+        if (sideways) { x = clamp(x, -1, 1); y = 0; } else { const m = Math.hypot(x, y); if (m > 1) { x /= m; y /= m; } }
+        ctl.x = x; ctl.y = y; ctl.held = 1; if (!(sideways && tilt.on)) place(x, y); send();
+      };
+      const up = (e) => { if (e.pointerId !== pid) return; pid = null; ctl.x = 0; ctl.y = 0; ctl.held = 0; if (!(sideways && tilt.on)) { place(0, 0); base.classList.remove('on'); } send(true); };
       stick.addEventListener('pointermove', move); stick.addEventListener('pointerup', up); stick.addEventListener('pointercancel', up);
       return stick;
     }
@@ -317,6 +324,47 @@ export async function runPad(room, { onAway } = {}) {
     if (act.dataset.mode === mode + (carry || '')) return; act.dataset.mode = mode + (carry || ''); act.classList.remove('wriggle', 'toss', 'tickle', 'idle'); act.classList.add(mode);
     const [big, small] = mode === 'wriggle' ? ['WRIGGLE', 'or shake your phone 📳'] : mode === 'toss' ? ['TOSS', carry === 2 ? 'the golden acorn! 🌟' : 'at a basket or a friend 🌰'] : mode === 'tickle' ? ['TICKLE', 'the tree 🪶'] : ['TOSS', 'grab an acorn first'];
     act.querySelector('b').textContent = big; act.querySelector('small').textContent = small;
+  }
+  /* ---------- tilt to steer (the kart race) ---------- */
+  // Hold the phone sideways like a steering wheel and turn it. Gravity tells us how far the screen is turned from
+  // level; whichever way up the phone is held, "level" is the nearest quarter turn, worked out when tilt is turned
+  // on, at the start of each race, and again if the phone stays turned right round. 32° is full lock.
+  const tilt = { on: false, steer: 0, gx: 0, gy: 0, zero: null, off: 0, last: 0, listening: false };
+  try { tilt.want = localStorage.getItem('bud.kartTilt') === '1'; } catch (e) { tilt.want = false; }
+  const TILT_FULL = 32;
+  function onTilt(e) {
+    const g = e.accelerationIncludingGravity; if (!g || g.x == null) return;
+    const now = performance.now(), dt = Math.min(0.2, (now - (tilt.last || now)) / 1000) || 0.016; tilt.last = now;
+    const k = 1 - Math.exp(-dt / 0.07); tilt.gx += (g.x - tilt.gx) * k; tilt.gy += (g.y - tilt.gy) * k;
+    if (!tilt.on) return;
+    let steer = 0;
+    if (Math.hypot(tilt.gx, tilt.gy) > 4) {                  // held up, not lying flat
+      const a = Math.atan2(tilt.gx, tilt.gy) * 180 / Math.PI;
+      if (tilt.zero == null) tilt.zero = Math.round(a / 90) * 90;
+      let d = a - tilt.zero; while (d > 180) d -= 360; while (d < -180) d += 360;
+      if (Math.abs(d) > 70) { tilt.off += dt; if (tilt.off > 0.6) { tilt.zero = Math.round(a / 90) * 90; tilt.off = 0; d = 0; } } else tilt.off = 0;
+      steer = clamp(-d / TILT_FULL, -1, 1);
+    }
+    tilt.steer = steer; $('stick')?.place?.(steer, 0);
+  }
+  function tiltListen() { if (tilt.listening) return; tilt.listening = true; addEventListener('devicemotion', onTilt); }
+  function tiltLook() {
+    const b = $('tiltBtn'), s = $('stick'); if (!b) return;
+    b.classList.toggle('on', tilt.on); b.textContent = tilt.on ? '📱 Tilt: on' : '📱 Tilt: off';
+    if (s) { s.classList.toggle('tilting', tilt.on); s.querySelector('span').textContent = tilt.on ? 'turn the phone to steer' : 'steer'; s.querySelector('.base').classList.toggle('on', tilt.on); s.place?.(tilt.on ? tilt.steer : 0, 0); }
+  }
+  function setTilt(on) {
+    tilt.on = on; tilt.zero = null; tilt.steer = 0; try { localStorage.setItem('bud.kartTilt', on ? '1' : '0'); } catch (e) {}
+    if (on) tiltListen(); tiltLook(); send(true);
+  }
+  async function toggleTilt() {
+    if (tilt.on) return setTilt(false);
+    if (typeof DeviceMotionEvent === 'undefined') { flash('This phone can’t feel tilting. Use the stick.', 1800); return; }
+    if (typeof DeviceMotionEvent.requestPermission === 'function') {
+      try { if (await DeviceMotionEvent.requestPermission() !== 'granted') { flash('Tilting wasn’t allowed. Use the stick.', 1800); return; } } catch (e) { flash('Tilting wasn’t allowed. Use the stick.', 1800); return; }
+    }
+    setTilt(true); flash('Tilt is on: hold it like a wheel 🏎️', 1500);
+    setTimeout(() => { if (tilt.on && !tilt.last) { setTilt(false); flash('No tilting felt on this phone. Use the stick.', 1800); } }, 1500);
   }
   // feeling the phone shake in Acorn Heist: the tree shakes its crown, a dazed collector shakes it off. iPhones
   // want asking first, from a tap, so there's a little button for that until it's been allowed.

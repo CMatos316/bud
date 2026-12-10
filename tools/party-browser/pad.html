@@ -1,0 +1,39 @@
+<!-- A test page for a phone's controller in the kart race (js/party-pad.js, with its view from js/kart-view.js).
+     This page plays the TV too (bots for everyone else) through a pretend live room, and shows on window.sent
+     the last thing the phone sent. Serve the repo root and open /tools/party-browser/pad.html (a wide window).
+     ?phase=lobby keeps it waiting; otherwise the race starts straight away. -->
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<div id="here"></div>
+<script type="module">
+import { Kart, kartBot } from '/js/party-games.js';
+// borrow the real page's styles and controller markup
+const real = new DOMParser().parseFromString(await (await fetch('/party.html')).text(), 'text/html');
+for (const s of real.querySelectorAll('style')) document.head.append(s.cloneNode(true));
+document.getElementById('here').replaceWith(document.importNode(real.getElementById('pad'), true));
+document.getElementById('pad').hidden = false;
+const roster = ['me', 'b', 'c', 'd'].map((id, i) => ({ id, name: ['Mochi', 'Kyle', 'Pip', 'Liv'][i], c: i }));
+const game = new Kart(Math.random); game.setRoster(roster);
+if (new URLSearchParams(location.search).get('phase') !== 'lobby') game.start();
+const watchers = {}, LATE = 90, sid = 'test';
+let input = '';
+const say = (path, v) => { const copy = JSON.parse(JSON.stringify(v)); setTimeout(() => (watchers[path] || []).forEach((f) => f(copy)), LATE + Math.random() * 40); };
+const room = {
+  uid: 'me', name: 'Mochi', room: 'test', host: 'me', stamp: () => Date.now(),
+  watch: (path, cb) => { (watchers[path] ||= []).push(cb); },
+  onOnline: (cb) => cb(true), clearWhenGone: () => {},
+  set: (path, v) => { if (path === 'in/me') { input = v; window.sent = v; window.sends = (window.sends || 0) + 1; } return Promise.resolve(); },
+};
+const { runPad } = await import('/js/party-pad.js');
+runPad(room).catch((e) => console.error(e));   // it keeps running
+say('meta', { sid, host: 'me', game: 'kart' });
+let last = performance.now(), pub = 0, pubS = 0, T = 0;
+setInterval(() => {
+  const now = performance.now(), dt = (now - last) / 1000; last = now;
+  const inp = {}; for (const k of game.racers()) if (!k.cpu) inp[k.id] = k.id === 'me' ? Kart.parse(input) : kartBot(game, k);
+  for (let l = dt; l > 1e-6;) { const h = Math.min(1 / 60, l); l -= h; T += h; game.step(h, inp, T); }
+  game.drain();
+  if (now - pub > 100) { pub = now; say('pos', game.pos()); }
+  if (now - pubS > 200) { pubS = now; say('state', { ...game.state(), sid }); }
+}, 16);
+window.game = game; window.ready = true;
+</script>
