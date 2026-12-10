@@ -1,0 +1,18 @@
+<!-- A test page for the kart race on the party TV: four bots race, ?t=seconds to skip ahead. Serve the repo root (python3 -m http.server) and open /tools/party-browser/kart.html. -->
+<!doctype html><meta charset="utf-8"><style>html,body{margin:0;height:100%;overflow:hidden}canvas{width:100%;height:100%;display:block}</style>
+<canvas id="c"></canvas>
+<script src="/js/vendor/three.r128.min.js"></script><script src="/js/vendor/delaunator-5.0.1.min.js"></script>
+<script type="module">
+import { make3d } from '/js/party-3d.js';
+import { Kart, kartBot } from '/js/party-games.js';
+const C = ['#FF7A59', '#4FB3FF', '#7C6CFF', '#3BB273'], roster = ['a', 'b', 'c', 'd'].map((id, i) => ({ id, name: ['Mochi', 'Kyle', 'Pip', 'Liv'][i], c: C[i] }));
+const three = make3d(document.getElementById('c'), { colorFor: (id) => (roster.find((p) => p.id === id) || {}).c || '#FF7A59', nameOf: (id) => (roster.find((p) => p.id === id) || {}).name || id, budData: () => null });
+const game = new Kart(Math.random); game.setRoster(roster); game.start();
+let T = 0; const want = Number(new URLSearchParams(location.search).get('t') || 0);
+function step(dt) { const inp = {}; for (const k of game.racers()) if (!k.cpu) inp[k.id] = kartBot(game, k); for (let l = dt; l > 1e-6;) { const h = Math.min(1 / 60, l); l -= h; T += h; game.step(h, inp, T); } game.drain(); }
+// fast-forward to the moment asked for, then run live
+while (T < want) step(1 / 30);
+let last = performance.now();
+function loop(now) { const dt = Math.min(0.05, (now - last) / 1000); last = now; step(dt); three.render('kart', game, T, dt, 0, roster); window.T = T; requestAnimationFrame(loop); }
+requestAnimationFrame(loop); window.ready = true;
+</script>

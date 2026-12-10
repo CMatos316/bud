@@ -323,7 +323,14 @@ export function make3d(canvas, { colorFor, nameOf, budData }) {
     return sF;
   }
   /* ============================== Island Grand Prix: a ring of land round a lagoon ============================== */
-  const sK = newScene(sky('#8EC5FF', '#CFE9FF', '#EAF6FF'));
+  // An autumn afternoon: a warm sky and sun, a lane of sandy bricks through thick grass, trees turning, leaves
+  // drifting down, lamps along the way.
+  const sK = newScene(sky('#9CC9F0', '#FCE6CC', '#FFD7B5'));
+  for (const l of sK.children) {
+    if (l.isHemisphereLight) { l.color.set(0xFFF1DC); l.groundColor.set(0x93B572); l.intensity = 0.82; }
+    if (l.isDirectionalLight) { l.color.set(0xFFDDB2); l.intensity = 0.72; l.position.set(-14, 18, 8); }
+  }
+  const grassU = { uTime: { value: 0 } };   // (the wind in the grass and the trees)
   const KT = kartTrack(), kartModels = new Map(), shotModels = new Map(), bubbleModels = [], padMats = [];
   const tbox = KT.pts.reduce((b, p) => ({ x0: Math.min(b.x0, p.x), x1: Math.max(b.x1, p.x), z0: Math.min(b.z0, p.z), z1: Math.max(b.z1, p.z) }), { x0: Infinity, x1: -Infinity, z0: Infinity, z1: -Infinity });
   const viewK = { cx: 0, cz: 0, hw: 70, hd: 36, ready: false };
@@ -352,22 +359,133 @@ export function make3d(canvas, { colorFor, nameOf, budData }) {
     for (let k = 0; k < 6; k++) { const leaf = new THREE.Mesh(new THREE.ConeGeometry(0.45, 2.4, 5), M('#5FB36A', { flatShading: true })); const a = k / 6 * Math.PI * 2; leaf.position.set(Math.cos(a) * 0.95 + 0.2, 3.7, Math.sin(a) * 0.95); leaf.rotation.set(Math.sin(a) * 1.25, 0, -Math.cos(a) * 1.25); g.add(leaf); }
     g.position.set(x, 0, z); g.scale.setScalar(s); sK.add(g); return g;
   }
+  const LEAF = ['#E8742E', '#F2A33A', '#D9483B', '#F6C445', '#8DBB45', '#E05E6E', '#F08A3C'];
+  const fallMats = new Map(), leafMat = (c) => { if (!fallMats.has(c)) fallMats.set(c, M(c, { roughness: 0.8 })); return fallMats.get(c); };
+  const kBark = M('#7A5238', { roughness: 1 }), clouds = [], sways = [];
+  // a round, fluffy tree: a trunk with a few branches and a crown of soft balls, one or two autumn colors
+  function autumnTree(x, z, s = 1, k = 0) {
+    const g = new THREE.Group(), main = LEAF[k % LEAF.length], other = LEAF[(k * 3 + 2) % LEAF.length];
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.26, 2.2, 8), kBark); trunk.position.y = 1.1; g.add(trunk);
+    for (const sd of [-1, 1]) { const br = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.1, 1.1, 6), kBark); br.position.set(sd * 0.35, 1.9, 0); br.rotation.z = -sd * 0.7; g.add(br); }
+    const crown = new THREE.Group(); crown.position.y = 2.7; g.add(crown);
+    const balls = [[0, 0.4, 0, 1.15], [0.85, 0, 0.2, 0.85], [-0.8, 0.05, -0.15, 0.9], [0.2, -0.1, 0.8, 0.8], [-0.2, 0.05, -0.8, 0.8], [0.1, 1.15, 0.05, 0.75]];
+    balls.forEach(([bx, by, bz, r], i) => { const b = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 1), leafMat(i % 3 === 2 ? other : main)); b.position.set(bx, by, bz); crown.add(b); });
+    const shadow = flat(new THREE.CircleGeometry(1.7, 20), new THREE.MeshBasicMaterial({ color: 0x3A4A20, transparent: true, opacity: 0.1, depthWrite: false }), 0.02); g.add(shadow);
+    g.position.set(x, 0, z); g.rotation.y = k * 1.7; g.scale.setScalar(s); sK.add(g); sways.push({ crown, ph: x * 0.3 + z * 0.2 });
+    return g;
+  }
+  function bush(x, z, k = 0) {
+    const g = new THREE.Group(), green = leafMat('#6FA640'), flower = leafMat(['#FF9EC4', '#FFFFFF', '#F6C445', '#C9A8FF'][k % 4]);
+    for (const [bx, bz, r] of [[0, 0, 0.55], [0.5, 0.15, 0.42], [-0.45, 0.1, 0.4]]) { const b = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 1), green); b.position.set(bx, r * 0.7, bz); g.add(b); }
+    for (let i = 0; i < 9; i++) { const f = new THREE.Mesh(new THREE.SphereGeometry(0.09, 6, 5), flower); const a = i * 2.4; f.position.set(Math.cos(a) * 0.5, 0.55 + (i % 3) * 0.15, Math.sin(a) * 0.35); g.add(f); }
+    g.position.set(x, 0, z); sK.add(g); return g;
+  }
+  // a little street lamp: a dark post, a lantern with a warm glow, a pointed cap
+  const kLampDark = M('#3B3446', { roughness: 0.7 }), kLampGlow = new THREE.MeshBasicMaterial({ color: toLinear('#FFE3A3') });
+  function kLamp(x, z) {
+    const g = new THREE.Group(), post = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.11, 2.8, 8), kLampDark); post.position.y = 1.4; g.add(post);
+    const glow = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.42, 0.34), kLampGlow); glow.position.y = 3.0; g.add(glow);
+    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.34, 0.36, 4), kLampDark); cap.position.y = 3.38; cap.rotation.y = Math.PI / 4; g.add(cap);
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.2, 0.2, 8), kLampDark); base.position.y = 0.1; g.add(base);
+    g.position.set(x, 0, z); sK.add(g); return g;
+  }
+  // leaves: some lying on the lane, and some always drifting down through the picture
+  const kLeafGeo = (() => { const sh = new THREE.Shape(); sh.moveTo(0, -0.22); sh.quadraticCurveTo(0.17, -0.02, 0, 0.22); sh.quadraticCurveTo(-0.17, -0.02, 0, -0.22); return new THREE.ShapeGeometry(sh, 4); })();
+  const leafLook = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8, side: THREE.DoubleSide });
   {
-    sK.add(flat(new THREE.PlaneGeometry(600, 400), M('#5DBDE6', { roughness: 0.3 }), -0.7));
-    const edge = KT.HW + KT.SAND;
+    const n = Math.round(KT.L * 0.9), lying = new THREE.InstancedMesh(kLeafGeo, leafLook, n), o = new THREE.Object3D(), col = new THREE.Color();
+    for (let i = 0; i < n; i++) {
+      const p = KT.at(Math.random() * KT.L, (Math.random() * 2 - 1) * (KT.HW + 0.3));
+      o.position.set(p.x, 0.012 + (i % 5) * 0.002, p.z); o.rotation.set(-Math.PI / 2, 0, Math.random() * Math.PI * 2); o.scale.setScalar(1.1 + Math.random() * 0.9); o.updateMatrix();
+      lying.setMatrixAt(i, o.matrix); lying.setColorAt(i, col.set(LEAF[i % LEAF.length]).convertSRGBToLinear());
+    }
+    lying.frustumCulled = false; sK.add(lying);
+  }
+  const FALLING = 150, kFalling = new THREE.InstancedMesh(kLeafGeo, leafLook, FALLING), fallers = [];
+  {
+    const col = new THREE.Color();
+    for (let i = 0; i < FALLING; i++) { fallers.push({ x: 0, y: -1, z: 0, vy: 0, spin: 0, ph: Math.random() * 7, s: 1 + Math.random() * 0.6 }); kFalling.setColorAt(i, col.set(LEAF[(i * 5) % LEAF.length]).convertSRGBToLinear()); }
+    kFalling.frustumCulled = false; sK.add(kFalling);
+  }
+  const fo = new THREE.Object3D();
+  function leavesTick(T, dt) {
+    for (let i = 0; i < FALLING; i++) {
+      const f = fallers[i];
+      if (f.y <= 0.05) {   // (landed, or never started: off again from somewhere above the picture)
+        Object.assign(f, { x: viewK.cx + (Math.random() * 2 - 1) * viewK.hw * 1.1, z: viewK.cz + (Math.random() * 2 - 1) * viewK.hd * 1.3, y: f.vy ? 10 + Math.random() * 4 : Math.random() * 14, vy: 0.9 + Math.random() * 0.8, spin: (Math.random() - 0.5) * 4 });
+      }
+      f.y -= f.vy * dt; f.x += (Math.sin(T * 1.3 + f.ph) * 0.6 + 0.5) * dt * 1.4; f.z += Math.cos(T * 1.1 + f.ph) * 0.5 * dt;
+      fo.position.set(f.x, f.y, f.z); fo.rotation.set(Math.sin(T * 2 + f.ph) * 1.2, T * f.spin + f.ph, Math.cos(T * 1.7 + f.ph) * 0.9); fo.scale.setScalar(f.s * 1.5); fo.updateMatrix();
+      kFalling.setMatrixAt(i, fo.matrix);
+    }
+    kFalling.instanceMatrix.needsUpdate = true;
+    for (const t of sways) { t.crown.rotation.z = Math.sin(T * 1.1 + t.ph) * 0.025; t.crown.rotation.x = Math.cos(T * 0.9 + t.ph) * 0.02; }
+    clouds.forEach((c, i) => { c.position.x += dt * (0.6 + i * 0.1); if (c.position.x > 130) c.position.x = -130; });
+  }
+  {
+    sK.add(flat(new THREE.PlaneGeometry(600, 400), M('#6CCBDB', { roughness: 0.3 }), -0.7));
+    const edge = KT.HW + KT.SAND, meadow = edge - 1.3;   // (grass most of the way out, then a strip of beach)
     ribbon(-edge - 1.6, edge + 1.6, -0.45, M('#D9C08C', { roughness: 1 }));                 // the wet sand at the water's edge
-    ribbon(-edge, edge, -0.04, M('#EBD9A8', { roughness: 1 }));                              // the sand
-    ribbon(-KT.HW - 1.4, KT.HW + 1.4, -0.02, M('#86CF86', { roughness: 1 }));                // a strip of grass
-    const road = canvasTex(128, 256, (g, w, h) => {
-      g.fillStyle = '#8F8BA8'; g.fillRect(0, 0, w, h);
-      for (let i = 0; i < 260; i++) { g.fillStyle = `rgba(${Math.random() < 0.5 ? '255,255,255' : '40,30,70'},${0.04 + Math.random() * 0.05})`; g.fillRect(Math.random() * w, Math.random() * h, 2, 2); }
-      g.fillStyle = '#FFFFFF'; g.fillRect(5, 0, 5, h); g.fillRect(w - 10, 0, 5, h);
-      g.fillStyle = 'rgba(255,255,255,.75)'; g.fillRect(w / 2 - 2, 0, 4, h * 0.5);
+    ribbon(-edge, edge, -0.04, M('#EFD8A6', { roughness: 1 }));                              // the beach
+    // the grass: a painted lawn underneath, and thousands of blades on top of it
+    const lawn = canvasTex(256, 256, (g, w, h) => {
+      g.fillStyle = '#7DB043'; g.fillRect(0, 0, w, h);
+      for (let i = 0; i < 2600; i++) {
+        const x = Math.random() * w, y = Math.random() * h, l = 5 + Math.random() * 9, c = Math.random();
+        g.strokeStyle = c < 0.45 ? 'rgba(66,112,34,.55)' : c < 0.8 ? 'rgba(150,196,78,.55)' : 'rgba(196,214,110,.5)'; g.lineWidth = 1.6;
+        g.beginPath(); g.moveTo(x, y); g.lineTo(x + (Math.random() - 0.5) * 3, y - l); g.stroke();
+      }
     });
-    ribbon(-KT.HW, KT.HW, 0, new THREE.MeshStandardMaterial({ map: road, roughness: 0.9 }), 7);
-    const curb = canvasTex(8, 64, (g, w, h) => { g.fillStyle = '#FFFFFF'; g.fillRect(0, 0, w, h); g.fillStyle = '#E8394B'; g.fillRect(0, 0, w, h / 2); });
-    const curbMat = new THREE.MeshStandardMaterial({ map: curb, roughness: 0.8 });
-    ribbon(KT.HW, KT.HW + 0.7, 0.01, curbMat, 2.4); ribbon(-KT.HW - 0.7, -KT.HW, 0.01, curbMat, 2.4);
+    lawn.repeat.set(3, 1);
+    ribbon(-meadow, meadow, -0.03, new THREE.MeshStandardMaterial({ map: lawn, roughness: 1 }), 9);
+    ribbon(-KT.HW - 0.45, KT.HW + 0.45, -0.012, M('#C9A06A', { roughness: 1 }));            // the packed earth at the lane's edge
+    // the lane: sandy bricks laid in staggered rows, with leaves fallen on them
+    const road = canvasTex(256, 256, (g, w, h) => {
+      g.fillStyle = '#CFAA7A'; g.fillRect(0, 0, w, h);                                        // (the grout)
+      const cols = 5, rows = 7, bw = w / cols, bh = h / rows, tones = ['#F1D6AA', '#EBCD9C', '#F5DFB8', '#E7C794', '#EFD3A6'];
+      for (let r = 0; r < rows; r++) for (let c = -1; c < cols; c++) {
+        const x = (c + (r % 2) * 0.5) * bw, y = r * bh;
+        g.fillStyle = tones[(r * 7 + c * 3 + 11) % tones.length]; g.beginPath(); g.roundRect(x + 2.4, y + 2.4, bw - 4.8, bh - 4.8, 5); g.fill();
+        g.fillStyle = 'rgba(255,250,236,.45)'; g.fillRect(x + 5, y + 3.4, bw - 10, 3);           // (a light top edge)
+        g.fillStyle = 'rgba(140,100,55,.14)'; g.fillRect(x + 5, y + bh - 6.4, bw - 10, 3);         // (and a soft shadow under)
+      }
+      for (let i = 0; i < 900; i++) { g.fillStyle = `rgba(${Math.random() < 0.5 ? '255,250,235' : '110,75,40'},${0.05 + Math.random() * 0.06})`; g.fillRect(Math.random() * w, Math.random() * h, 2, 2); }
+    });
+    ribbon(-KT.HW, KT.HW, 0, new THREE.MeshStandardMaterial({ map: road, roughness: 0.95 }), KT.HW * 2);
+    {
+      // blades of grass, each a slim bent leaf, swaying in the wind: lighter at the tips, darker at the roots
+      const bg = new THREE.BufferGeometry(), segs = 4, pos = [], nor = [], idx = [];
+      for (let i = 0; i <= segs; i++) { const t = i / segs, hw = 0.07 * (1 - t) + 0.004, bend = t * t * 0.22; pos.push(-hw, t, bend, hw, t, bend); nor.push(0, 1, 0, 0, 1, 0); if (i < segs) { const k = i * 2; idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); } }
+      bg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); bg.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); bg.setIndex(idx);
+      const bm = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, side: THREE.DoubleSide });
+      bm.onBeforeCompile = (sh) => {
+        sh.uniforms.uTime = grassU.uTime;
+        sh.vertexShader = 'uniform float uTime;\nvarying float vH;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+          vH = position.y;
+          #ifdef USE_INSTANCING
+            vec2 ip = vec2(instanceMatrix[3][0], instanceMatrix[3][2]);
+          #else
+            vec2 ip = vec2(0.0);
+          #endif
+          float sway = sin(uTime * 1.7 + ip.x * 0.31 + ip.y * 0.23) * 0.6 + sin(uTime * 3.1 + ip.x * 0.9 - ip.y * 0.7) * 0.25;
+          transformed.z += sway * position.y * position.y * 0.16; transformed.x += sway * position.y * position.y * 0.06;`);
+        sh.fragmentShader = 'varying float vH;\n' + sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n  diffuseColor.rgb *= mix(0.42, 1.12, vH);');
+      };
+      const spots = [], shades = ['#7FB33F', '#8DC04A', '#6FA437', '#9CC85A', '#A9C95C', '#78AE45'];
+      for (let i = 0; i < KT.N; i++) for (const side of [-1, 1]) for (let k = 0; k < 15; k++) {
+        const near = Math.random() < 0.45, lat = side * (near ? KT.HW + 0.1 + Math.random() * 0.9 : KT.HW + 0.6 + Math.random() * (meadow - KT.HW - 0.6)), s = (i + Math.random()) * KT.step;
+        spots.push([KT.at(s, lat), near]);
+      }
+      // a meadow on the little island in the lagoon too
+      for (let k = 0; k < 900; k++) { const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * 3.4; spots.push([{ x: -12 + Math.cos(a) * r, z: 5 + Math.sin(a) * r }, false, -0.1]); }
+      const grass = new THREE.InstancedMesh(bg, bm, spots.length), o = new THREE.Object3D(), col = new THREE.Color();
+      spots.forEach(([p, near, y = 0], i) => {
+        const hgt = (near ? 0.45 : 0.6) + Math.random() * 0.55;
+        o.position.set(p.x, -0.03 + y, p.z); o.rotation.set(0, Math.random() * Math.PI * 2, 0); o.scale.set(1 + Math.random() * 0.6, hgt, 1); o.updateMatrix();
+        grass.setMatrixAt(i, o.matrix); grass.setColorAt(i, col.set(shades[i % shades.length]).convertSRGBToLinear());
+      });
+      grass.instanceMatrix.needsUpdate = true; grass.frustumCulled = false; sK.add(grass);
+    }
     // the start: a checkered line and an arch over the road
     const check = canvasTex(64, 16, (g, w, h) => { for (let y = 0; y < 2; y++) for (let x = 0; x < 8; x++) { g.fillStyle = (x + y) % 2 ? '#1D1C2B' : '#FFFFFF'; g.fillRect(x * 8, y * 8, 8, 8); } }, false);
     check.magFilter = THREE.NearestFilter;
@@ -397,19 +515,21 @@ export function make3d(canvas, { colorFor, nameOf, budData }) {
       box.add(gift, r1, r2, bow); g.add(ball, shine, box); g.position.set(p.x, 1.05, p.z); sK.add(g);
       bubbleModels.push({ g, box, seed: Math.random() * 6 });
     }
-    // palms and umbrellas on the sand, rocks and lily pads in the water
-    for (let s = 6, k = 0; s < KT.L; s += 17, k++) {
-      const side = k % 2 ? 1 : -1, p = KT.at(s, side * (KT.HW + KT.SAND - 1.6));
-      if (k % 3 === 2) {
-        const u = new THREE.Group(), pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 2.6, 6), M('#FFFFFF')); pole.position.y = 1.3; u.add(pole);
-        const top = new THREE.Mesh(new THREE.ConeGeometry(1.5, 0.7, 10), M(['#FF7EB6', '#4FB3FF', '#FFE08A'][k % 3])); top.position.y = 2.6; u.add(top);
-        u.position.set(p.x, 0, p.z); sK.add(u);
-      } else palm(p.x, p.z, 0.9 + (k % 3) * 0.15);
+    // trees turning for autumn along the lane, lamps beside it, bushes in flower
+    for (let s = 6, k = 0; s < KT.L; s += 10, k++) {
+      const side = k % 2 ? 1 : -1, p = KT.at(s + (k % 3) * 2, side * (KT.HW + 2.4 + (k % 4) * 0.7));
+      autumnTree(p.x, p.z, 0.95 + (k % 3) * 0.2, k);
+      if (k % 3 === 1) { const q = KT.at(s + 7, -side * (KT.HW + 1.1)); bush(q.x, q.z, k); }
     }
+    for (let s = 3, k = 0; s < KT.L; s += 24, k++) { const p = KT.at(s, (k % 2 ? 1 : -1) * (KT.HW + 0.9)); kLamp(p.x, p.z); }
     const rock = M('#A9A7B8', { roughness: 1, flatShading: true });
     for (const [x, z, r] of [[-8, 4, 1.6], [-6, 7, 0.9], [30, 4, 1.2], [-40, -6, 1.4], [70, 10, 2], [-74, 20, 1.8], [8, -40, 1.5], [52, -36, 1.2]]) { const m = new THREE.Mesh(new THREE.DodecahedronGeometry(r, 0), rock); m.position.set(x, -0.5, z); m.rotation.set(x, z, r); m.scale.y = 0.6; sK.add(m); }
     for (const [x, z] of [[-20, 6], [-17, 9], [-24, 2], [20, 8], [24, 4], [-30, -2]]) { const pad = flat(new THREE.CircleGeometry(0.9, 16, 0.3, Math.PI * 2 - 0.6), M('#5FB36A'), -0.66); pad.position.set(x, -0.66, z); sK.add(pad); }
-    const isle = new THREE.Mesh(new THREE.CylinderGeometry(4, 5, 1, 24), M('#EBD9A8', { roughness: 1 })); isle.position.set(-12, -0.6, 5); sK.add(isle); palm(-12.5, 4.6, 1.2); palm(-10.4, 6, 0.9);
+    const isle = new THREE.Mesh(new THREE.CylinderGeometry(4, 5, 1, 24), M('#EBD9A8', { roughness: 1 })); isle.position.set(-12, -0.6, 5); sK.add(isle);
+    const isleTop = flat(new THREE.CircleGeometry(3.7, 24), M('#7DB043', { roughness: 1 }), -0.09); isleTop.position.set(-12, -0.09, 5); sK.add(isleTop);
+    autumnTree(-12.5, 4.6, 1.25, 2); autumnTree(-10.6, 6.2, 0.95, 4);
+    // a few clouds drifting over the water round the edge
+    for (const [x, z, sc] of [[-92, -30, 3.2], [96, -26, 3.6], [-70, 46, 2.8], [80, 44, 3], [0, -70, 3.4], [-30, 70, 2.6]]) clouds.push(cloud(sK, x, 16, z, sc));
   }
   // A kart, built facing +x: a rounded tub in the driver's color, four fat wheels, a little spoiler.
   function makeKart(id) {
@@ -487,6 +607,7 @@ export function make3d(canvas, { colorFor, nameOf, budData }) {
     const tagK = clamp(camera.position.distanceTo(new THREE.Vector3(viewK.cx, 0, viewK.cz)) / 38, 1.2, 3.4);
     const K = KART, live = new Set();
     padMats.forEach((t) => { t.offset.y = -T * 1.6; });
+    grassU.uTime.value = T; leavesTick(T, dt);
     bubbleModels.forEach((b, i) => {
       const st = game.bubbles[i], on = !st.wait, k = on ? 1 : Math.max(0, 1 - st.wait / 0.25) * 0;
       const target = on ? 1 : 0.001; b.g.scale.setScalar(lerp(b.g.scale.x, target, Math.min(1, dt * (on ? 6 : 30))));
