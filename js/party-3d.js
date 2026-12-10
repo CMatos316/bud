@@ -736,6 +736,10 @@ export function make3d(canvas, { colorFor, nameOf, budData, sizeOf = null, maxDp
       p.root.scale.setScalar(1.05 * KSCALE);
       const sx = k.x - Math.cos(k.h) * 0.26, sz = k.z - Math.sin(k.h) * 0.26, seatY = y + 0.62 * KSCALE;
       p.root.position.set(sx, seatY, sz); faceCamera(p, sx, sz);
+      // a driver looks where it's going: straight ahead on a phone's own view (you see the backs of their heads, as
+      // in any race), and turned halfway to the room on the TV, so faces still show
+      { const fwd = Math.atan2(Math.cos(k.h), Math.sin(k.h)), toCam = p.root.rotation.y, d = Math.atan2(Math.sin(toCam - fwd), Math.cos(toCam - fwd));
+        p.root.rotation.y = fwd + (ride ? 0 : d * 0.5); }
       p.root.rotation.z = clamp(-k.turn * 0.09, -0.3, 0.3) + (k.spinT > 0 ? Math.sin(T * 20) * 0.3 : 0);
       p.squash.scale.set(1, 1, 1);
       const tagY = seatY + p.height * 1.05 * KSCALE + 0.35 * tagK;
