@@ -8,7 +8,9 @@ import { BUMPER, FREEZE, KART, KART_ITEMS, kartTrack, HEIST, heistBaskets, heist
 const FACE_W = 256, FACE_H = 175, BUD_W = BUMPER.BUD * 2 * 1.08, SEA = -3.2;
 const lerp = (a, b, k) => a + (b - a) * k;
 
-export function make3d(canvas, { colorFor, nameOf, budData }) {
+// sizeOf: () => [w, h] for a canvas that isn't the whole window (a phone's own view of the race); maxDpr caps the
+// sharpness there, to keep a phone cool.
+export function make3d(canvas, { colorFor, nameOf, budData, sizeOf = null, maxDpr = 2 }) {
   const THREE = window.THREE;
   const toLinear = (hex) => new THREE.Color(hex).convertSRGBToLinear();
   const M = (hex, o = {}) => new THREE.MeshStandardMaterial({ color: toLinear(hex), roughness: 0.85, ...o });
@@ -18,7 +20,7 @@ export function make3d(canvas, { colorFor, nameOf, budData }) {
   renderer.outputEncoding = THREE.sRGBEncoding;   // no filmic tone mapping here: on a TV across the room the colors should stay bright
   const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 600);
   let W = 1, H = 1, skip = false;
-  function resize() { W = innerWidth; H = innerHeight; renderer.setPixelRatio(Math.min(2, devicePixelRatio || 1)); renderer.setSize(W, H, false); camera.aspect = W / H; camera.updateProjectionMatrix(); }
+  function resize() { [W, H] = sizeOf ? sizeOf() : [innerWidth, innerHeight]; W = Math.max(1, W); H = Math.max(1, H); renderer.setPixelRatio(Math.min(maxDpr, devicePixelRatio || 1)); renderer.setSize(W, H, false); camera.aspect = W / H; camera.updateProjectionMatrix(); }
   // how far back the camera must be to fit something `half` wide and `halfTall` tall on screen
   const fitDist = (half, halfTall) => { const v = Math.tan(camera.fov * Math.PI / 360); return Math.max(half / (v * camera.aspect), halfTall / v); };
   const lens = (fov) => { if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix(); } };
@@ -110,7 +112,8 @@ export function make3d(canvas, { colorFor, nameOf, budData }) {
     p.faceTex.needsUpdate = true;
   }
   // buds are puffy but not round: they always turn their face to the camera
-  const faceCamera = (p, x, z) => { p.root.rotation.y = Math.atan2(camera.position.x - x, camera.position.z - z); };
+  let camFlat = null;   // (in the kart race: where the camera is, on the flat map the race is played on)
+  const faceCamera = (p, x, z) => { const c = camFlat || camera.position; p.root.rotation.y = Math.atan2(c.x - x, c.z - z); };
   function showOnly(scene, ids) { for (const [id, p] of pieces) if (!ids.has(id) && p.scene === scene) { p.root.visible = p.stand.visible = p.tag.visible = false; } }
 
   /* ---------- bits that fly and fade ---------- */
@@ -322,6 +325,78 @@ export function make3d(canvas, { colorFor, nameOf, budData }) {
     showOnly(sF, seen);
     return sF;
   }
+  /* ============================== the globe ============================== */
+  // The kart race is played on a flat map (js/party-games.js), but drawn wrapped round a little planet: every point
+  // is carried onto a sphere, keeping its distance from the middle of the track as a distance over the surface, and
+  // its height as height above it. It happens in the shaders, so everything in the race's scene (road, grass,
+  // trees, karts, buds, name tags) bends the same way without being built differently. bendP does the same sum here.
+  // (uGlobeView: three doesn't hand sprites the camera's view matrix, so they get it from here)
+  const globeU = { uGlobeOn: { value: 0 }, uGlobeR: { value: 60 }, uGlobeC: { value: new THREE.Vector2() }, uGlobeView: { value: new THREE.Matrix4() } };
+  const GLOBE_GLSL = `uniform float uGlobeOn; uniform float uGlobeR; uniform vec2 uGlobeC; uniform mat4 uGlobeView;
+  vec3 globeBend(vec3 w) {
+    if (uGlobeOn < 0.5) return w;
+    vec2 p = w.xz - uGlobeC; float d = length(p), th = d / uGlobeR, r = uGlobeR + w.y; vec2 dir = d > 1e-4 ? p / d : vec2(0.0);
+    return vec3(uGlobeC.x + dir.x * sin(th) * r, -uGlobeR + cos(th) * r, uGlobeC.y + dir.y * sin(th) * r);
+  }
+  vec3 globeTurn(vec3 v, vec3 w) {
+    if (uGlobeOn < 0.5) return v;
+    vec2 p = w.xz - uGlobeC; float d = length(p); if (d < 1e-4) return v;
+    vec2 dir = p / d; float th = d / uGlobeR; vec3 a = vec3(dir.y, 0.0, -dir.x);
+    return v * cos(th) + cross(a, v) * sin(th) + a * dot(a, v) * (1.0 - cos(th));
+  }
+  `;
+  const bentMats = new WeakSet();
+  function globeify(mat) {
+    if (!mat || bentMats.has(mat) || mat.userData.noBend) return; bentMats.add(mat);
+    const prev = mat.onBeforeCompile, lit = !mat.isMeshBasicMaterial && !mat.isSpriteMaterial;
+    mat.onBeforeCompile = (sh, r) => {
+      if (prev) prev.call(mat, sh, r);
+      Object.assign(sh.uniforms, globeU);
+      if (mat.isSpriteMaterial) {
+        sh.vertexShader = GLOBE_GLSL + sh.vertexShader.replace('vec4 mvPosition = modelViewMatrix * vec4( 0.0, 0.0, 0.0, 1.0 );', 'vec4 mvPosition = uGlobeOn < 0.5 ? modelViewMatrix * vec4( 0.0, 0.0, 0.0, 1.0 ) : uGlobeView * vec4( globeBend( ( modelMatrix * vec4( 0.0, 0.0, 0.0, 1.0 ) ).xyz ), 1.0 );');
+        return;
+      }
+      sh.vertexShader = GLOBE_GLSL + sh.vertexShader.replace('#include <project_vertex>', `vec4 mvPosition = vec4( transformed, 1.0 );
+        #ifdef USE_INSTANCING
+          mvPosition = instanceMatrix * mvPosition;
+        #endif
+        vec3 gWorld = ( modelMatrix * mvPosition ).xyz;
+        mvPosition = viewMatrix * vec4( globeBend( gWorld ), 1.0 );
+        gl_Position = projectionMatrix * mvPosition;
+        ${lit ? `#ifndef FLAT_SHADED
+          vNormal = normalize( ( viewMatrix * vec4( globeTurn( ( vec4( vNormal, 0.0 ) * viewMatrix ).xyz, gWorld ), 0.0 ) ).xyz );
+        #endif` : ''}`);
+    };
+    const key = prev ? prev.toString() : '';
+    mat.customProgramCacheKey = () => `globe|${mat.type}|${key}`;
+    mat.needsUpdate = true;
+  }
+  // everything in a scene, the first time it's seen: bent, and never culled (it's drawn somewhere else than its box says)
+  function globeScene(scene) {
+    scene.traverse((o) => {
+      if (o.userData.globed) return; o.userData.globed = true;
+      if (o.material) { o.frustumCulled = false; (Array.isArray(o.material) ? o.material : [o.material]).forEach(globeify); }
+    });
+  }
+  const _v = new THREE.Vector3();
+  function bendP(x, y, z, out = new THREE.Vector3()) {
+    const R = globeU.uGlobeR.value, c = globeU.uGlobeC.value, px = x - c.x, pz = z - c.y, d = Math.hypot(px, pz), th = d / R, r = R + y;
+    const dx = d > 1e-4 ? px / d : 0, dz = d > 1e-4 ? pz / d : 0;
+    return out.set(c.x + dx * Math.sin(th) * r, -R + Math.cos(th) * r, c.y + dz * Math.sin(th) * r);
+  }
+  // the other way: a point in the bent world, back on the flat map
+  function unbendP(v, out = new THREE.Vector3()) {
+    const R = globeU.uGlobeR.value, c = globeU.uGlobeC.value, wx = v.x - c.x, wy = v.y + R, wz = v.z - c.y, r = Math.hypot(wx, wy, wz) || 1;
+    const th = Math.acos(clamp(wy / r, -1, 1)), h = Math.hypot(wx, wz), dx = h > 1e-6 ? wx / h : 0, dz = h > 1e-6 ? wz / h : 0;
+    return out.set(c.x + dx * th * R, r - R, c.y + dz * th * R);
+  }
+  // a little frame standing on the globe at a point of the map: up, and the map's +x and +z directions, bent
+  function frameAt(x, z) {
+    const o = bendP(x, 0, z), up = bendP(x, 1, z).sub(o).normalize();
+    const ex = bendP(x + 0.5, 0, z).sub(o).normalize(), ez = bendP(x, 0, z + 0.5).sub(o).normalize();
+    return { o, up, ex, ez };
+  }
+
   /* ============================== Island Grand Prix: a ring of land round a lagoon ============================== */
   // An autumn afternoon: a warm sky and sun, a lane of sandy bricks through thick grass, trees turning, leaves
   // drifting down, lamps along the way.
@@ -334,6 +409,13 @@ export function make3d(canvas, { colorFor, nameOf, budData }) {
   const KT = kartTrack(), kartModels = new Map(), shotModels = new Map(), bubbleModels = [], padMats = [];
   const tbox = KT.pts.reduce((b, p) => ({ x0: Math.min(b.x0, p.x), x1: Math.max(b.x1, p.x), z0: Math.min(b.z0, p.z), z1: Math.max(b.z1, p.z) }), { x0: Infinity, x1: -Infinity, z0: Infinity, z1: -Infinity });
   const viewK = { cx: 0, cz: 0, hw: 70, hd: 36, ready: false };
+  {
+    // the planet: centred on the track, just big enough that the whole island fits on its top two thirds
+    const cx = (tbox.x0 + tbox.x1) / 2, cz = (tbox.z0 + tbox.z1) / 2, far = Math.max(...KT.pts.map((p) => Math.hypot(p.x - cx, p.z - cz))) + KT.HW + KT.SAND + 3;
+    globeU.uGlobeC.value.set(cx, cz); globeU.uGlobeR.value = far / 1.55;
+  }
+  const GR = () => globeU.uGlobeR.value, GC = () => new THREE.Vector3(globeU.uGlobeC.value.x, -GR(), globeU.uGlobeC.value.y);
+  let chaseId = null, chase = { h: 0, ready: false, at: null };   // (a phone's own view: whose kart the camera rides behind)
   const SPARK = ['#FFFFFF', '#FFD23F', '#FF7A1A', '#FF4FD8'];
   function canvasTex(w, h, draw, repeat = true) {
     const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h);
@@ -423,7 +505,16 @@ export function make3d(canvas, { colorFor, nameOf, budData }) {
     clouds.forEach((c, i) => { c.position.x += dt * (0.6 + i * 0.1); if (c.position.x > 130) c.position.x = -130; });
   }
   {
-    sK.add(flat(new THREE.PlaneGeometry(600, 400), M('#6CCBDB', { roughness: 0.3 }), -0.7));
+    // the sea: a ball, already round, so it isn't bent again
+    const seaMat = M('#6CCBDB', { roughness: 0.3 }); seaMat.userData.noBend = true;
+    const sea = new THREE.Mesh(new THREE.SphereGeometry(GR() - 0.7, 96, 64), seaMat); sea.position.copy(GC()); sK.add(sea);
+    // and on the rest of the little planet, a few small islands with trees, so it's a world and not a puddle
+    for (const [a, t, s] of [[0.4, 2.15, 1.3], [2.1, 2.3, 1], [3.6, 2.05, 1.2], [5.0, 2.4, 0.9], [1.2, 2.75, 1.1], [4.3, 2.8, 1.2]]) {
+      const d = t * GR(), x = globeU.uGlobeC.value.x + Math.cos(a) * d, z = globeU.uGlobeC.value.y + Math.sin(a) * d;
+      const isl = new THREE.Mesh(new THREE.CylinderGeometry(5 * s, 6 * s, 1, 20), M('#EFD8A6', { roughness: 1 })); isl.position.set(x, -0.6, z); sK.add(isl);
+      const top = flat(new THREE.CircleGeometry(4.4 * s, 20), M('#7DB043', { roughness: 1 }), -0.08); top.position.set(x, -0.08, z); sK.add(top);
+      autumnTree(x - 1.2 * s, z, 1.2 * s, Math.round(a * 3)); autumnTree(x + 1.6 * s, z + 1.2 * s, 0.9 * s, Math.round(a * 5) + 1);
+    }
     const edge = KT.HW + KT.SAND, meadow = edge - 1.3;   // (grass most of the way out, then a strip of beach)
     ribbon(-edge - 1.6, edge + 1.6, -0.45, M('#D9C08C', { roughness: 1 }));                 // the wet sand at the water's edge
     ribbon(-edge, edge, -0.04, M('#EFD8A6', { roughness: 1 }));                              // the beach
@@ -604,7 +695,7 @@ export function make3d(canvas, { colorFor, nameOf, budData }) {
   // with how far back the camera is
   const KSCALE = 1.3;
   function drawKart(game, T, dt, aside) {
-    const tagK = clamp(camera.position.distanceTo(new THREE.Vector3(viewK.cx, 0, viewK.cz)) / 38, 1.2, 3.4);
+    const tagKAll = clamp(camera.position.distanceTo(new THREE.Vector3(viewK.cx, 0, viewK.cz)) / 38, 1.2, 3.4);
     const K = KART, live = new Set();
     padMats.forEach((t) => { t.offset.y = -T * 1.6; });
     grassU.uTime.value = T; leavesTick(T, dt);
@@ -613,9 +704,19 @@ export function make3d(canvas, { colorFor, nameOf, budData }) {
       const target = on ? 1 : 0.001; b.g.scale.setScalar(lerp(b.g.scale.x, target, Math.min(1, dt * (on ? 6 : 30))));
       b.g.position.y = 1.05 + Math.sin(T * 2 + b.seed) * 0.15; b.box.rotation.y = T * 1.4 + b.seed; void k;
     });
+    const ride = chaseId && game.karts?.get ? game.karts.get(chaseId) : null;
     for (const k of game.racers()) {
       live.add(k.id);
       const m = kartModels.get(k.id) || makeKart(k.id), p = piece(k.id, sK);
+      // on a phone's own view: a kart just behind yours would fill the screen, so it isn't drawn; and name tags
+      // are sized for how far away each kart is
+      let tagK = tagKAll;
+      if (ride && k !== ride) {
+        const bx = k.x - ride.x, bz = k.z - ride.z, ahead = bx * Math.cos(chase.h) + bz * Math.sin(chase.h), d = Math.hypot(bx, bz);
+        const hidden = ahead < 1.5 && d < 9; m.g.visible = !hidden; m.item.visible = false;
+        if (hidden) { p.root.visible = p.stand.visible = p.tag.visible = false; continue; }
+        tagK = clamp((d + 7) / 16, 0.55, 1.8);
+      } else m.g.visible = true;
       let y = 0, yaw = -k.h, roll = 0;
       if (k.hop > 0) y += Math.sin((k.hop / 0.22) * Math.PI) * 0.35;
       if (k.drift) { yaw -= k.drift * 0.38; roll = k.drift * 0.08; }
@@ -631,7 +732,7 @@ export function make3d(canvas, { colorFor, nameOf, budData }) {
       if (k.drift && k.sinkT <= 0) kartSparks(m, k, T);
       if (k.boostT > 0 && Math.random() < 0.5) puffK(k.x - Math.cos(k.h) * 1.5, k.z - Math.sin(k.h) * 1.5);
       // the bud in the seat, leaning into turns and facing the room
-      p.root.visible = true; p.stand.visible = false; p.tag.visible = k.sinkT <= 0;
+      p.root.visible = true; p.stand.visible = false; p.tag.visible = k.sinkT <= 0 && k.id !== chaseId;
       p.root.scale.setScalar(1.05 * KSCALE);
       const sx = k.x - Math.cos(k.h) * 0.26, sz = k.z - Math.sin(k.h) * 0.26, seatY = y + 0.62 * KSCALE;
       p.root.position.set(sx, seatY, sz); faceCamera(p, sx, sz);
@@ -661,23 +762,47 @@ export function make3d(canvas, { colorFor, nameOf, budData }) {
       else { const f = sh.f || 0; g.position.set(sh.x, 3 + Math.sin(f * Math.PI) * 3 - f * 2, sh.z); g.userData.wings.forEach(({ w, sd }) => { w.rotation.x = sd * Math.sin(T * 18) * 0.6; }); const tk = game.karts.get(sh.target); if (tk) g.rotation.y = -Math.atan2(tk.z - sh.fz, tk.x - sh.fx); }
     }
     for (const [sh, g] of shotModels) if (!shots.has(sh)) { sK.remove(g); shotModels.delete(sh); }
-    // the camera: the whole track while waiting; in a race it frames the pack and pulls back as it spreads out
-    lens(32);
-    const pitch = 1.0, all = game.racers().filter((k) => k.sinkT <= 0);
-    let bx0 = tbox.x0, bx1 = tbox.x1, bz0 = tbox.z0, bz1 = tbox.z1;
-    if (game.phase === 'play' && all.length) {
-      bx0 = Math.min(...all.map((k) => k.x)) - 12; bx1 = Math.max(...all.map((k) => k.x)) + 12; bz0 = Math.min(...all.map((k) => k.z)) - 9; bz1 = Math.max(...all.map((k) => k.z)) + 9;
-      const minW = 32, minD = 18, cx = (bx0 + bx1) / 2, cz = (bz0 + bz1) / 2;
-      if (bx1 - bx0 < minW * 2) { bx0 = cx - minW; bx1 = cx + minW; }
-      if (bz1 - bz0 < minD * 2) { bz0 = cz - minD; bz1 = cz + minD; }
+    // the camera
+    globeScene(sK);
+    const me = chaseId && game.karts?.get ? game.karts.get(chaseId) : null;
+    if (me) {
+      // a phone: riding just behind its own kart, low, so the road runs ahead over the curve of the planet
+      lens(58);
+      chase.h = chase.ready ? chase.h + Math.atan2(Math.sin(me.h - chase.h), Math.cos(me.h - chase.h)) * Math.min(1, dt * 4.5) : me.h; chase.ready = true;
+      const fx = Math.cos(chase.h), fz = Math.sin(chase.h), f = frameAt(me.x, me.z), ahead = bendP(me.x + fx * 1.5, 0, me.z + fz * 1.5).sub(f.o).normalize();
+      const pos = f.o.clone().addScaledVector(ahead, -7.2).addScaledVector(f.up, 3.3), look = f.o.clone().addScaledVector(ahead, 5).addScaledVector(f.up, 1.1);
+      camera.up.copy(f.up); camera.position.copy(chase.at ? chase.at.lerp(pos, Math.min(1, dt * 10)) : pos); chase.at = camera.position.clone(); camera.lookAt(look);
+      camera.clearViewOffset();
+      Object.assign(viewK, { cx: me.x + fx * 8, cz: me.z + fz * 8, hw: 18, hd: 18, ready: true });
+    } else {
+      // the TV: the whole little planet while waiting, turning slowly; in a race it leans in on the pack, the curve of
+      // the world showing round it, and pulls back as the pack spreads out
+      lens(32);
+      const all = game.racers().filter((k) => k.sinkT <= 0), racing = game.phase === 'play' && all.length;
+      let want;
+      if (racing) {
+        let bx0 = Math.min(...all.map((k) => k.x)) - 12, bx1 = Math.max(...all.map((k) => k.x)) + 12, bz0 = Math.min(...all.map((k) => k.z)) - 9, bz1 = Math.max(...all.map((k) => k.z)) + 9;
+        const minW = 30, minD = 17, cx = (bx0 + bx1) / 2, cz = (bz0 + bz1) / 2;
+        if (bx1 - bx0 < minW * 2) { bx0 = cx - minW; bx1 = cx + minW; }
+        if (bz1 - bz0 < minD * 2) { bz0 = cz - minD; bz1 = cz + minD; }
+        want = { cx: (bx0 + bx1) / 2, cz: (bz0 + bz1) / 2, hw: (bx1 - bx0) / 2, hd: (bz1 - bz0) / 2, globe: 0 };
+      } else want = { cx: globeU.uGlobeC.value.x, cz: globeU.uGlobeC.value.y, hw: GR(), hd: GR(), globe: 1 };
+      const ease = viewK.ready ? Math.min(1, dt * 1.2) : 1; viewK.ready = true; if (viewK.globe == null) viewK.globe = want.globe;
+      for (const key of ['cx', 'cz', 'hw', 'hd', 'globe']) viewK[key] += (want[key] - viewK[key]) * ease;
+      const pitch = 1.0, f = frameAt(viewK.cx, viewK.cz);
+      // close in: over the pack, looking down at it, the planet's own up as the camera's up
+      const d = fitDist(viewK.hw + 2, viewK.hd * Math.sin(pitch) + 2) * (1 + aside * 0.85);
+      const near = f.o.clone().addScaledVector(f.up, Math.sin(pitch) * d).addScaledVector(f.ez, Math.cos(pitch) * d), nearUp = f.up.clone();
+      // far out: the whole planet, turning, seen a little from above
+      const spin = T * 0.06, el = 0.95, gd = fitDist(GR() * 1.32, GR() * 1.32) * (1 + aside * 0.85);
+      const far = GC().add(new THREE.Vector3(Math.sin(spin) * Math.cos(el), Math.sin(el), Math.cos(spin) * Math.cos(el)).multiplyScalar(gd));
+      const g = clamp(viewK.globe, 0, 1), k = g * g * (3 - 2 * g);
+      camera.position.copy(near).lerp(far, k); camera.up.copy(nearUp).lerp(new THREE.Vector3(0, 1, 0), k).normalize();
+      camera.lookAt(f.o.clone().lerp(GC(), k));
+      camera.setViewOffset(W, H, -W * 0.18 * aside, H * 0.02 * aside, W, H);
     }
-    const want = { cx: (bx0 + bx1) / 2, cz: (bz0 + bz1) / 2, hw: Math.min((bx1 - bx0) / 2, (tbox.x1 - tbox.x0) / 2 + 10), hd: Math.min((bz1 - bz0) / 2, (tbox.z1 - tbox.z0) / 2 + 9) };
-    const ease = viewK.ready ? Math.min(1, dt * 1.4) : 1; viewK.ready = true;
-    for (const key of ['cx', 'cz', 'hw', 'hd']) viewK[key] += (want[key] - viewK[key]) * ease;
-    // (with the panel up on the left, the track fits in the right two thirds)
-    const d = fitDist(viewK.hw + 2, viewK.hd * Math.sin(pitch) + 2) * (1 + aside * 0.85);
-    camera.position.set(viewK.cx, Math.sin(pitch) * d, viewK.cz + Math.cos(pitch) * d); camera.lookAt(viewK.cx, 0, viewK.cz);
-    camera.setViewOffset(W, H, -W * 0.18 * aside, H * 0.02 * aside, W, H);
+    camFlat = unbendP(camera.position, camFlat || new THREE.Vector3());
+    camera.updateMatrixWorld(); globeU.uGlobeView.value.copy(camera.matrixWorldInverse);
     return sK;
   }
   function puffK(x, z) { bit(sK, new THREE.Mesh(new THREE.SphereGeometry(0.3, 8, 6), puffMat()), { x, y: 0.5, z, vy: 0.8, life: 0.4, grow: 1.4 }); }
@@ -1122,6 +1247,8 @@ export function make3d(canvas, { colorFor, nameOf, budData }) {
   let lastKind = null;
   function render(kind, game, T, dt, aside, roster) {
     if (kind !== lastKind) { lastKind = kind; for (const p of pieces.values()) reset(p); for (const [id, w] of waves) { sF.remove(w); waves.delete(id); } shown.clear(); }
+    if (sizeOf) { const [w, h] = sizeOf(); if (w !== W || h !== H) resize(); }
+    globeU.uGlobeOn.value = kind === 'kart' ? 1 : 0; if (kind !== 'kart') { camFlat = null; camera.up.set(0, 1, 0); }
     const scene = kind === 'freeze' ? drawFreeze(game, T, dt, aside, roster) : kind === 'kart' ? drawKart(game, T, dt, aside) : kind === 'heist' ? drawHeist(game, T, dt, aside) : drawBumper(game, T, dt, aside);
     bitsTick(dt);
     if (!skip) renderer.render(scene, camera);
@@ -1136,6 +1263,10 @@ export function make3d(canvas, { colorFor, nameOf, budData }) {
     forget(ids) { for (const id of [...pieces.keys()]) if (!ids.has(id)) drop(id); },     // people who've left
     refresh(id) { drop(id); },                                                            // their bud's drawing arrived: build it again
     set skip(v) { skip = !!v; },
+    // a phone's own view of the race: ride behind this kart (null: the TV's view of the globe)
+    chase(id) { if (id !== chaseId) { chaseId = id; chase = { h: 0, ready: false, at: null }; } },
+    // which way the camera faces on the flat map (a phone turns its stick by this, so "up" means "ahead")
+    get heading() { return chase.ready ? chase.h : null; },
     pieces, camera,
   };
 }

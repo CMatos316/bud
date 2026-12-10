@@ -14,5 +14,5 @@ function step(dt) { const inp = {}; for (const k of game.racers()) if (!k.cpu) i
 while (T < want) step(1 / 30);
 let last = performance.now();
 function loop(now) { const dt = Math.min(0.05, (now - last) / 1000); last = now; step(dt); three.render('kart', game, T, dt, 0, roster); window.T = T; requestAnimationFrame(loop); }
-requestAnimationFrame(loop); window.ready = true;
+requestAnimationFrame(loop); window.ready = true; window.three = three; window.game = game;
 </script>

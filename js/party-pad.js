@@ -49,8 +49,16 @@ export async function runPad(room, { onAway } = {}) {
 
   /* ---------- sending the controls ---------- */
   let lastSent = '', lastAt = 0, timer = null;
+  // In the kart race your phone shows the road ahead from behind your kart, so the stick is turned with the camera:
+  // up is "ahead", right is "to my right". (The TV takes a direction on the map, as for everyone else.)
+  const stickXY = () => {
+    const h = meta?.game === 'kart' ? view?.heading : null;
+    if (h == null) return [ctl.x, ctl.y];
+    const fwd = -ctl.y, c = Math.cos(h), s = Math.sin(h);
+    return [ctl.x * -s + fwd * c, ctl.x * c + fwd * s];
+  };
   const wire = () => {
-    const k = meta?.game, xy = `${Math.round(ctl.x * 100)},${Math.round(ctl.y * 100)}`;
+    const k = meta?.game, [sx, sy] = stickXY(), xy = `${Math.round(sx * 100)},${Math.round(sy * 100)}`;
     return k === 'tug' ? String(ctl.taps) : k === 'freeze' ? String(Math.floor(ctl.steps)) : k === 'kart' ? `${xy},${ctl.drift},${ctl.uses}` : k === 'heist' ? `${xy},${ctl.dash},${ctl.shake},${ctl.c},${ctl.hold},${ctl.str}` : `${xy},${ctl.dash}`;
   };
   function send(now = false) {
@@ -127,7 +135,7 @@ export async function runPad(room, { onAway } = {}) {
     }
     if (k === 'kart') {
       const ord = (n) => ORD[(n || 1) - 1], fin = st.fin?.[me];
-      if (ph === 'count') return { line: 'Three laps. Get ready…', note: 'Point where you want to go. Hold Drift round corners.' };
+      if (ph === 'count') return { line: 'Three laps. Get ready…', note: 'Your kart goes by itself. Steer left and right, and hold Drift round corners.' };
       if (ph === 'play' && fin) return { line: `You finished ${ord(fin)}! 🏁`, veil: `You finished ${ord(fin)}! 🏁 Your bud is taking a lap of honour.` };
       if (ph === 'play') return st.wrong?.[me] ? { line: 'Wrong way! Turn around ↩️' } : { line: `${ord(st.place?.[me])} · Lap ${st.lap?.[me] || 1} of ${st.laps}` };
       if (ph === 'done') { const w = (st.order || [])[0], at = (st.order || []).indexOf(me); return { line: w === me ? 'You won! 🏆' : `${nameOf(w)} won.${at > 0 ? ` You came ${ord(at + 1)}.` : ''}`, note: 'Drive around while you wait.' }; }
@@ -143,8 +151,20 @@ export async function runPad(room, { onAway } = {}) {
 
   /* ---------- the screen ---------- */
   let built = null;
+  // the kart race on this phone: your own view of the road, behind the controls
+  let view = null, viewing = false;
+  async function kart3d(on) {
+    if (on === viewing) return; viewing = on; pad.classList.toggle('kart3d', on);
+    if (!on) { view?.stop(); view = null; return; }
+    try {
+      const { kartView } = await import('/js/kart-view.js');
+      const v = await kartView(pad, { me, room, roomId: room.room, getState: () => st, onFrame: () => { if (ctl.x || ctl.y) send(); } });
+      if (viewing) view = v; else v.stop();
+    } catch (e) { console.error('the race view could not start:', e); pad.classList.remove('kart3d'); }
+  }
   function render() {
     const k = meta?.game || 'bumper', w = mine(), say = words();
+    kart3d(k === 'kart' && !!meta);
     $('padGame').textContent = GAME_INFO[k]?.name || '';
     const color = w ? COLORS[w.c] : '#9A98B5';
     document.documentElement.style.setProperty('--me', k === 'tug' && w && w.team != null && st?.phase !== 'lobby' ? TEAMS[w.team].color : color);
@@ -216,7 +236,7 @@ export async function runPad(room, { onAway } = {}) {
       const wrap = el('div', 'ctl kartpad'), side = el('div', 'kside');
       const item = el('button', 'kbtn item'); item.type = 'button'; item.id = 'item'; item.append(el('b', null, ''), el('small', null, ''));
       const drift = el('button', 'kbtn drift'); drift.type = 'button'; drift.id = 'drift'; drift.append(el('b', null, 'DRIFT'), el('small', null, 'hold on corners'));
-      side.append(item, drift); wrap.append(makeStick('point where to go'), side); main.append(wrap);
+      side.append(item, drift); wrap.append(makeStick('steer'), side); main.append(wrap);
       item.addEventListener('pointerdown', (e) => { e.preventDefault(); useItem(); });
       const on = (e) => { e.preventDefault(); if (e.pointerId != null) try { drift.setPointerCapture(e.pointerId); } catch (x) {} setDrift(1); };
       const off = () => setDrift(0);

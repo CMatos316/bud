@@ -431,7 +431,7 @@ export class Kart extends Game {
   }
 
   step(dt, inputs = {}) {
-    this.t += dt;
+    this.t += dt; this.clock = (this.clock || 0) + dt;
     const racing = this.phase === 'play';
     if (racing) this.raceT += dt;
     if (this.phase === 'count') { for (const k of this.karts.values()) this.seeUses(k, inputs[k.id]); if (this.t >= COUNT_S) this.go('play'); return; }
@@ -649,6 +649,17 @@ export class Kart extends Game {
       if (k.hits) hits[k.id] = k.hits;
     }
     return { g: 'kart', phase: this.phase, laps: KART.LAPS, who, place, lap, item, fin, wrong, hits, order: this.phase === 'done' ? this.order : null, champs: this.champs };
+  }
+  // Where everything is, for the phones' own views of the race (sent ten times a second, apart from state()):
+  // each kart as [x, z, heading, speed, turning, drift, charge, hop, spin, sink, float, boost, shield], things in
+  // flight as [id, kind, x, z, f, s, target, fx, fz], and which gift bubbles are out ('1') or growing back ('0').
+  // t is the game's own clock, so a phone can tell how old it is and play it smoothly.
+  pos() {
+    const r = (v) => Math.round((v || 0) * 100) / 100, k = {};
+    for (const c of this.karts.values()) k[c.id] = [r(c.x), r(c.z), r(c.h), r(c.v), r(c.turn), c.drift || 0, r(c.charge), r(c.hop), r(c.spinT), r(c.sinkT), r(c.floatT), r(c.boostT), r(c.shieldT)];
+    this.shotN = this.shotN || 0;
+    const s = this.shots.map((sh) => { if (sh.id == null) sh.id = ++this.shotN; return [sh.id, sh.kind, r(sh.x), r(sh.z), r(sh.f), r(sh.s), sh.target || '', r(sh.fx), r(sh.fz)]; });
+    return { t: r(this.clock), k, s, b: this.bubbles.map((b) => (b.wait ? '0' : '1')).join('') };
   }
 }
 

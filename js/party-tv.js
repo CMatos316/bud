@@ -380,7 +380,7 @@ export async function runTv(room, code, firstKind) {
   }
 
   /* ---------- the loop ---------- */
-  let last = performance.now(), T = 0, lastCount = 0, lastKartState = '';
+  let last = performance.now(), T = 0, lastCount = 0, lastKartState = '', lastPos = 0;
   function frame(now) {
     // The game keeps real time even when the picture is slow: it moves on in small steps to catch up
     // (up to a quarter of a second a frame; past that, a struggling TV slows the game down rather than skipping it).
@@ -401,6 +401,8 @@ export async function runTv(room, code, firstKind) {
     // the race changes all the time (places, items): tell the phones a few times a second, only when it changed
     if ((kind === 'kart' || kind === 'heist') && !dirty && now - lastPub > 250) { const sk = JSON.stringify(game.state()); if (sk !== lastKartState) { lastKartState = sk; dirty = true; } }
     if (dirty && (urgent || now - lastPub > (kind === 'kart' ? 200 : 120))) publish(now);
+    // the kart race: where everything is, ten times a second, for each phone's own view of the race
+    if (kind === 'kart' && now - lastPos > 100) { lastPos = now; room.set('pos', game.pos()); }
     requestAnimationFrame(frame);
   }
 

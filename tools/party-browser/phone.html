@@ -1,0 +1,23 @@
+<!-- A test page for a phone's own view of the kart race (js/kart-view.js): this page plays the TV too, racing bots,
+     and passes what the TV would say through a pretend live room, late and ten times a second as the real one is.
+     Serve the repo root and open /tools/party-browser/phone.html?t=seconds (held sideways: a wide window). -->
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#000}#host{position:fixed;inset:0}#host canvas{position:absolute;inset:0;width:100%;height:100%;display:block}</style>
+<div id="host"></div>
+<script type="module">
+import { Kart, kartBot } from '/js/party-games.js';
+import { kartView } from '/js/kart-view.js';
+const roster = ['me', 'b', 'c', 'd'].map((id, i) => ({ id, name: ['Mochi', 'Kyle', 'Pip', 'Liv'][i], c: i }));
+const game = new Kart(Math.random); game.setRoster(roster); game.start();
+const watchers = {}, LATE = 90;
+const room = { watch: (path, cb) => { (watchers[path] ||= []).push(cb); } };
+const say = (path, v) => { const copy = JSON.parse(JSON.stringify(v)); setTimeout(() => (watchers[path] || []).forEach((f) => f(copy)), LATE + Math.random() * 40); };
+let st = null, T = 0; const want = Number(new URLSearchParams(location.search).get('t') || 0);
+const step = (dt) => { const inp = {}; for (const k of game.racers()) if (!k.cpu) inp[k.id] = kartBot(game, k); for (let l = dt; l > 1e-6;) { const h = Math.min(1 / 60, l); l -= h; T += h; game.step(h, inp, T); } game.drain(); };
+while (T < want) step(1 / 30);
+room.watch('state', (s) => { st = s; });
+const view = await kartView(document.getElementById('host'), { me: 'me', room, roomId: 'test', getState: () => st });
+let last = performance.now(), pub = 0, pubS = 0;
+setInterval(() => { const now = performance.now(); step((now - last) / 1000); last = now; if (now - pub > 100) { pub = now; say('pos', game.pos()); } if (now - pubS > 200) { pubS = now; say('state', game.state()); } }, 16);
+window.view = view; window.game = game; window.ready = true;
+</script>
