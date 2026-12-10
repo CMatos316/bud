@@ -414,6 +414,13 @@ export function make3d(canvas, { colorFor, nameOf, budData, sizeOf = null, maxDp
     const cx = (tbox.x0 + tbox.x1) / 2, cz = (tbox.z0 + tbox.z1) / 2, far = Math.max(...KT.pts.map((p) => Math.hypot(p.x - cx, p.z - cz))) + KT.HW + KT.SAND + 3;
     globeU.uGlobeC.value.set(cx, cz); globeU.uGlobeR.value = far / 1.55;
   }
+  // the island in the lake: the spot inside the circuit furthest from the road
+  const lake = (() => {
+    const inside = (x, z) => { let c = false; for (let i = 0, j = KT.N - 1; i < KT.N; j = i++) { const a = KT.pts[i], b = KT.pts[j]; if ((a.z > z) !== (b.z > z) && x < (b.x - a.x) * (z - a.z) / (b.z - a.z) + a.x) c = !c; } return c; };
+    let best = { x: 0, z: 0, d: -1 };
+    for (let x = tbox.x0; x <= tbox.x1; x += 2) for (let z = tbox.z0; z <= tbox.z1; z += 2) { if (!inside(x, z)) continue; const d = Math.abs(KT.locate(x, z).lat); if (d > best.d) best = { x, z, d }; }
+    return best;
+  })();
   const GR = () => globeU.uGlobeR.value, GC = () => new THREE.Vector3(globeU.uGlobeC.value.x, -GR(), globeU.uGlobeC.value.y);
   let chaseId = null, chase = { h: 0, ready: false, at: null };   // (a phone's own view: whose kart the camera rides behind)
   const SPARK = ['#FFFFFF', '#FFD23F', '#FF7A1A', '#FF4FD8'];
@@ -424,12 +431,14 @@ export function make3d(canvas, { colorFor, nameOf, budData, sizeOf = null, maxDp
     return t;
   }
   // a strip along the road from `a` to `b` metres right of the middle (negative: left), `every` metres per texture
-  function ribbon(a, b, y, mat, every = 0) {
+  // (keep: where along the road it's laid; by default all the way round. The land stops at a bridge, for instance.)
+  const land = (s) => !KT.onBridge(s);
+  function ribbon(a, b, y, mat, every = 0, keep = null) {
     const pos = [], uv = [], idx = [], N = KT.N;
     for (let i = 0; i <= N; i++) {
       const p = KT.pts[i % N], v = every ? (i * KT.step) / every : 0;
       pos.push(p.x + p.nx * a, y, p.z + p.nz * a, p.x + p.nx * b, y, p.z + p.nz * b); uv.push(0, v, 1, v);
-      if (i < N) { const k = i * 2; idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
+      if (i < N && (!keep || (keep(p.s) && keep(KT.pts[(i + 1) % N].s)))) { const k = i * 2; idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
     }
     const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setIndex(idx); geo.computeVertexNormals();
     const m = new THREE.Mesh(geo, mat); sK.add(m); return m;
@@ -516,8 +525,8 @@ export function make3d(canvas, { colorFor, nameOf, budData, sizeOf = null, maxDp
       autumnTree(x - 1.2 * s, z, 1.2 * s, Math.round(a * 3)); autumnTree(x + 1.6 * s, z + 1.2 * s, 0.9 * s, Math.round(a * 5) + 1);
     }
     const edge = KT.HW + KT.SAND, meadow = edge - 1.3;   // (grass most of the way out, then a strip of beach)
-    ribbon(-edge - 1.6, edge + 1.6, -0.45, M('#D9C08C', { roughness: 1 }));                 // the wet sand at the water's edge
-    ribbon(-edge, edge, -0.04, M('#EFD8A6', { roughness: 1 }));                              // the beach
+    ribbon(-edge - 1.6, edge + 1.6, -0.45, M('#D9C08C', { roughness: 1 }), 0, land);         // the wet sand at the water's edge
+    ribbon(-edge, edge, -0.04, M('#EFD8A6', { roughness: 1 }), 0, land);                      // the beach
     // the grass: a painted lawn underneath, and thousands of blades on top of it
     const lawn = canvasTex(256, 256, (g, w, h) => {
       g.fillStyle = '#7DB043'; g.fillRect(0, 0, w, h);
@@ -528,8 +537,8 @@ export function make3d(canvas, { colorFor, nameOf, budData, sizeOf = null, maxDp
       }
     });
     lawn.repeat.set(3, 1);
-    ribbon(-meadow, meadow, -0.03, new THREE.MeshStandardMaterial({ map: lawn, roughness: 1 }), 9);
-    ribbon(-KT.HW - 0.45, KT.HW + 0.45, -0.012, M('#C9A06A', { roughness: 1 }));            // the packed earth at the lane's edge
+    ribbon(-meadow, meadow, -0.03, new THREE.MeshStandardMaterial({ map: lawn, roughness: 1 }), 9, land);
+    ribbon(-KT.HW - 0.45, KT.HW + 0.45, -0.012, M('#C9A06A', { roughness: 1 }), 0, land);    // the packed earth at the lane's edge
     // the lane: sandy bricks laid in staggered rows, with leaves fallen on them
     const road = canvasTex(256, 256, (g, w, h) => {
       g.fillStyle = '#CFAA7A'; g.fillRect(0, 0, w, h);                                        // (the grout)
@@ -542,7 +551,30 @@ export function make3d(canvas, { colorFor, nameOf, budData, sizeOf = null, maxDp
       }
       for (let i = 0; i < 900; i++) { g.fillStyle = `rgba(${Math.random() < 0.5 ? '255,250,235' : '110,75,40'},${0.05 + Math.random() * 0.06})`; g.fillRect(Math.random() * w, Math.random() * h, 2, 2); }
     });
-    ribbon(-KT.HW, KT.HW, 0, new THREE.MeshStandardMaterial({ map: road, roughness: 0.95 }), KT.HW * 2);
+    ribbon(-KT.HW, KT.HW, 0, new THREE.MeshStandardMaterial({ map: road, roughness: 0.95 }), KT.HW * 2, land);
+    // the bridges: wooden planks across the water, a rail either side, and posts down into the stream
+    const planks = canvasTex(256, 64, (g, w, h) => {
+      g.fillStyle = '#7A5238'; g.fillRect(0, 0, w, h);
+      for (let x = 0, i = 0; x < w; x += 32, i++) { g.fillStyle = ['#B98456', '#C79464', '#AE7A4E', '#C08B5C'][i % 4]; g.fillRect(x + 1.5, 0, 29, h); g.fillStyle = 'rgba(80,50,30,.35)'; for (const y of [12, 52]) { g.beginPath(); g.arc(x + 16, y, 2.2, 0, 7); g.fill(); } }
+      for (let i = 0; i < 260; i++) { g.fillStyle = `rgba(90,55,30,${0.05 + Math.random() * 0.08})`; g.fillRect(Math.random() * w, Math.random() * h, 1 + Math.random() * 10, 1); }
+    });
+    planks.rotation = Math.PI / 2; planks.center.set(0.5, 0.5);
+    const onB = (s) => KT.onBridge(s);
+    ribbon(-KT.HW - 0.35, KT.HW + 0.35, 0.05, new THREE.MeshStandardMaterial({ map: planks, roughness: 0.9 }), 3, onB);
+    ribbon(-KT.HW - 0.35, KT.HW + 0.35, -0.25, M('#5E3E2A', { roughness: 1 }), 0, onB);   // (its underside)
+    const wood = M('#8A5C3C', { roughness: 0.9 }), railMat = M('#A06C45', { roughness: 0.8 }), bankRock = M('#A9A7B8', { roughness: 1, flatShading: true });
+    for (const b of KT.bridges) for (const side of [-1, 1]) {
+      let prev = null;
+      for (let d = -b.half; d <= b.half + 0.01; d += b.half / 3) {
+        const p = KT.at(b.s + d, side * (KT.HW + 0.2));
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.22, 1.1, 0.22), wood); post.position.set(p.x, 0.55, p.z); sK.add(post);
+        if (prev) { const len = Math.hypot(p.x - prev.x, p.z - prev.z), rail = new THREE.Mesh(new THREE.BoxGeometry(len, 0.14, 0.14), railMat); rail.position.set((p.x + prev.x) / 2, 1.0, (p.z + prev.z) / 2); rail.rotation.y = -Math.atan2(p.z - prev.z, p.x - prev.x); sK.add(rail); }
+        prev = p;
+      }
+      for (const d of [-b.half * 0.4, b.half * 0.4]) { const p = KT.at(b.s + d, side * (KT.HW - 0.6)), leg = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.26, 1.4, 8), wood); leg.position.set(p.x, -0.75, p.z); sK.add(leg); }
+      // rocks where the stream meets the banks
+      for (const d of [-b.half - 0.6, b.half + 0.6]) for (const out of [KT.HW + 1.5, KT.HW + KT.SAND - 0.5]) { const p = KT.at(b.s + d, side * out), r = new THREE.Mesh(new THREE.DodecahedronGeometry(0.45 + Math.random() * 0.35, 0), bankRock); r.position.set(p.x, -0.2, p.z); r.scale.y = 0.7; r.rotation.set(d, out, side); sK.add(r); }
+    }
     {
       // blades of grass, each a slim bent leaf, swaying in the wind: lighter at the tips, darker at the roots
       const bg = new THREE.BufferGeometry(), segs = 4, pos = [], nor = [], idx = [];
@@ -565,10 +597,10 @@ export function make3d(canvas, { colorFor, nameOf, budData, sizeOf = null, maxDp
       const spots = [], shades = ['#7FB33F', '#8DC04A', '#6FA437', '#9CC85A', '#A9C95C', '#78AE45'];
       for (let i = 0; i < KT.N; i++) for (const side of [-1, 1]) for (let k = 0; k < 15; k++) {
         const near = Math.random() < 0.45, lat = side * (near ? KT.HW + 0.1 + Math.random() * 0.9 : KT.HW + 0.6 + Math.random() * (meadow - KT.HW - 0.6)), s = (i + Math.random()) * KT.step;
-        spots.push([KT.at(s, lat), near]);
+        if (!KT.onBridge(s) && !KT.onBridge(s + 0.8) && !KT.onBridge(s - 0.8)) spots.push([KT.at(s, lat), near]);
       }
       // a meadow on the little island in the lagoon too
-      for (let k = 0; k < 900; k++) { const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * 3.4; spots.push([{ x: -12 + Math.cos(a) * r, z: 5 + Math.sin(a) * r }, false, -0.1]); }
+      for (let k = 0; k < 900; k++) { const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * 3.4; spots.push([{ x: lake.x + Math.cos(a) * r, z: lake.z + Math.sin(a) * r }, false, -0.1]); }
       const grass = new THREE.InstancedMesh(bg, bm, spots.length), o = new THREE.Object3D(), col = new THREE.Color();
       spots.forEach(([p, near, y = 0], i) => {
         const hgt = (near ? 0.45 : 0.6) + Math.random() * 0.55;
@@ -607,18 +639,21 @@ export function make3d(canvas, { colorFor, nameOf, budData, sizeOf = null, maxDp
       bubbleModels.push({ g, box, seed: Math.random() * 6 });
     }
     // trees turning for autumn along the lane, lamps beside it, bushes in flower
+    const nearBridge = (s) => KT.bridges.some((b) => Math.abs(((s - b.s) % KT.L + KT.L * 1.5) % KT.L - KT.L / 2) < b.half + 6);
     for (let s = 6, k = 0; s < KT.L; s += 10, k++) {
+      if (nearBridge(s + (k % 3) * 2)) continue;
       const side = k % 2 ? 1 : -1, p = KT.at(s + (k % 3) * 2, side * (KT.HW + 2.4 + (k % 4) * 0.7));
       autumnTree(p.x, p.z, 0.95 + (k % 3) * 0.2, k);
       if (k % 3 === 1) { const q = KT.at(s + 7, -side * (KT.HW + 1.1)); bush(q.x, q.z, k); }
     }
-    for (let s = 3, k = 0; s < KT.L; s += 24, k++) { const p = KT.at(s, (k % 2 ? 1 : -1) * (KT.HW + 0.9)); kLamp(p.x, p.z); }
-    const rock = M('#A9A7B8', { roughness: 1, flatShading: true });
-    for (const [x, z, r] of [[-8, 4, 1.6], [-6, 7, 0.9], [30, 4, 1.2], [-40, -6, 1.4], [70, 10, 2], [-74, 20, 1.8], [8, -40, 1.5], [52, -36, 1.2]]) { const m = new THREE.Mesh(new THREE.DodecahedronGeometry(r, 0), rock); m.position.set(x, -0.5, z); m.rotation.set(x, z, r); m.scale.y = 0.6; sK.add(m); }
-    for (const [x, z] of [[-20, 6], [-17, 9], [-24, 2], [20, 8], [24, 4], [-30, -2]]) { const pad = flat(new THREE.CircleGeometry(0.9, 16, 0.3, Math.PI * 2 - 0.6), M('#5FB36A'), -0.66); pad.position.set(x, -0.66, z); sK.add(pad); }
-    const isle = new THREE.Mesh(new THREE.CylinderGeometry(4, 5, 1, 24), M('#EBD9A8', { roughness: 1 })); isle.position.set(-12, -0.6, 5); sK.add(isle);
-    const isleTop = flat(new THREE.CircleGeometry(3.7, 24), M('#7DB043', { roughness: 1 }), -0.09); isleTop.position.set(-12, -0.09, 5); sK.add(isleTop);
-    autumnTree(-12.5, 4.6, 1.25, 2); autumnTree(-10.6, 6.2, 0.95, 4);
+    for (let s = 3, k = 0; s < KT.L; s += 24, k++) { if (nearBridge(s)) continue; const p = KT.at(s, (k % 2 ? 1 : -1) * (KT.HW + 0.9)); kLamp(p.x, p.z); }
+    const rock = M('#A9A7B8', { roughness: 1, flatShading: true }), open = (x, z, room) => Math.abs(KT.locate(x, z).lat) > KT.HW + KT.SAND + room;
+    for (let i = 0; i < 14; i++) { const x = tbox.x0 - 10 + Math.random() * (tbox.x1 - tbox.x0 + 20), z = tbox.z0 - 10 + Math.random() * (tbox.z1 - tbox.z0 + 20), r = 0.9 + Math.random() * 1.1; if (!open(x, z, r + 2)) continue; const m = new THREE.Mesh(new THREE.DodecahedronGeometry(r, 0), rock); m.position.set(x, -0.5, z); m.rotation.set(x, z, r); m.scale.y = 0.6; sK.add(m); }
+    const isle = new THREE.Mesh(new THREE.CylinderGeometry(4, 5, 1, 24), M('#EBD9A8', { roughness: 1 })); isle.position.set(lake.x, -0.6, lake.z); sK.add(isle);
+    const isleTop = flat(new THREE.CircleGeometry(3.7, 24), M('#7DB043', { roughness: 1 }), -0.09); isleTop.position.set(lake.x, -0.09, lake.z); sK.add(isleTop);
+    autumnTree(lake.x - 0.5, lake.z - 0.4, 1.25, 2); autumnTree(lake.x + 1.4, lake.z + 1.2, 0.95, 4);
+    // lily pads round the island
+    for (let i = 0; i < 9; i++) { const a = i * 0.9 + 0.3, d = 6 + (i % 3) * 2.2, x = lake.x + Math.cos(a) * d, z = lake.z + Math.sin(a) * d; if (!open(x, z, 1)) continue; const pad = flat(new THREE.CircleGeometry(0.9, 16, 0.3, Math.PI * 2 - 0.6), M('#5FB36A'), -0.66); pad.position.set(x, -0.66, z); pad.rotation.z = a; sK.add(pad); }
     // a few clouds drifting over the water round the edge
     for (const [x, z, sc] of [[-92, -30, 3.2], [96, -26, 3.6], [-70, 46, 2.8], [80, 44, 3], [0, -70, 3.4], [-30, 70, 2.6]]) clouds.push(cloud(sK, x, 16, z, sc));
   }

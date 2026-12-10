@@ -317,7 +317,10 @@ const ODDS = {
 };
 // The road's middle line, round the island (x across the TV, z toward the viewer). The start is on the bottom
 // straight, heading right.
-const KART_PTS = [[-10, 23], [10, 23.5], [28, 21], [42, 12], [45, -3], [37, -14], [24, -12], [14, -2], [2, -1], [-6, -12], [-18, -22], [-36, -22], [-48, -11], [-48, 5], [-36, 18]];
+// The circuit, going round from the start: a long straight over a bridge, a fast sweeper to the right, a hairpin
+// at the end of a long finger of land, a loop out to the east, a run of wiggles along the bottom, a boost onto a
+// second bridge, and a chicane up the west side back to the line. The middle is a lake.
+const KART_PTS = [[-36, -32], [-8, -35], [20, -32], [38, -25], [46, -10], [42, 2], [28, 5], [12, 3], [0, 9], [-1, 21], [10, 29], [28, 29], [42, 31], [49, 41], [44, 52], [30, 56], [16, 50], [3, 57], [-11, 50], [-25, 57], [-42, 51], [-51, 36], [-49, 18], [-40, 6], [-51, -8], [-49, -23]];
 const CPU_NAMES = ['Pebble', 'Kelp', 'Mochi', 'Taro', 'Biscuit', 'Sprout', 'Noodle', 'Puddle'];
 
 // The road as evenly spaced points (every 0.8 or so), each with its direction (t) and its right-hand side (n).
@@ -362,8 +365,11 @@ export function kartTrack(pts = KART_PTS.map(([x, z]) => [x * 1.2, z * 1.2])) {
   // how much the road turns over the next `ahead` metres (radians)
   T.bend = (s, ahead) => { const a = T.at(s), b = T.at(s + ahead); return Math.abs(wrapA(Math.atan2(b.tz, b.tx) - Math.atan2(a.tz, a.tx))); };
   // gift bubbles (two rows of four) and boost pads, as spots on the road
-  T.bubbles = [0.27, 0.7].flatMap((f) => [-2.7, -0.9, 0.9, 2.7].map((lat) => ({ s: f * L, lat })));
-  T.pads = [0.13, 0.5, 0.84].map((f) => ({ s: f * L, lat: 0 }));
+  T.bubbles = [0.22, 0.6].flatMap((f) => [-2.7, -0.9, 0.9, 2.7].map((lat) => ({ s: f * L, lat })));
+  T.pads = [0.04, 0.46, 0.73].map((f) => ({ s: f * L, lat: 0 }));
+  // bridges: where a stream crosses, the land either side of the road is water (go off the edge and you're in)
+  T.bridges = [0.1, 0.8].map((f) => ({ s: f * L, half: 5 }));
+  T.onBridge = (s) => T.bridges.some((b) => Math.abs(wrapS(s - b.s, L)) < b.half);
   return T;
 }
 const wrapA = (a) => { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; };
@@ -494,7 +500,7 @@ export class Kart extends Game {
     k.h = wrapA(k.h + rate * dt);
     // where am I: road, sand or lagoon
     const here = T.locate(k.x, k.z), off = Math.abs(here.lat);
-    k.surface = off <= T.HW ? 'road' : off <= T.HW + T.SAND ? 'sand' : 'water';
+    k.surface = off <= T.HW ? 'road' : off <= T.HW + T.SAND && !T.onBridge(here.s) ? 'sand' : 'water';
     if (k.surface === 'road') k.road = here.i;
     // speed: full on the road, slow on sand, more with a boost; people at the back get a tiny bit more
     const behind = this.karts.size > 1 ? (k.place - 1) / (this.karts.size - 1) : 0;
