@@ -119,7 +119,7 @@ export function createBondMap(api) {
     el.append(svg);
     // under the picture: the bud or the pair that was tapped, in words
     if (sel && agents[sel]) {
-      const who = h('div', 'bm-who'), follow = h('button', 'st-btn primary', `Follow ${name(sel)}`); follow.type = 'button'; follow.addEventListener('click', () => api.follow(sel));
+      const who = h('div', 'bm-who'), follow = h('button', 'st-btn primary', `See ${name(sel)}`); follow.type = 'button'; follow.addEventListener('click', () => api.follow(sel));
       who.append(h('b', null, `${name(sel)}${agents[sel].group === 'blank' ? ' (a blank bud)' : ''}`), follow); el.append(who);
       const mine = pairs.filter((p) => p.a === sel || p.b === sel);
       if (mine.length) { const ul = h('ul', 'bm-list'); for (const p of mine) ul.append(pairRow(p, sel)); el.append(ul); } else el.append(h('p', 'bm-none', `${name(sel)} has not had to do with anyone yet.`));
