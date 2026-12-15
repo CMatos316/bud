@@ -692,7 +692,8 @@ function buildIsland(nBuds) {
   const grass = new THREE.MeshStandardMaterial({ color: toLinear('#86CF86'), roughness: 0.95, envMapIntensity: 0.35 });
   const grassSide = new THREE.MeshStandardMaterial({ color: toLinear('#6DB774'), roughness: 0.95, envMapIntensity: 0.35 });
   const top = new THREE.Mesh(topGeo, [grass, grassSide]); top.userData.ground = true; group.add(top);
-  seasonTint(grass, '#A4C27A', 0.92, '#E4ECF4'); seasonTint(grassSide, '#8DAE6C', 0.85, '#C3CFDC');
+  // (the snow is a soft blue-grey, not white: in the midday sun white burns out and everything on it disappears)
+  seasonTint(grass, '#A4C27A', 0.92, '#B7C5D8'); seasonTint(grassSide, '#8DAE6C', 0.85, '#9AAAC0');
 
   // rocky underside, a lumpy upside-down cone
   const h = R * 0.85;
@@ -720,8 +721,10 @@ function buildIsland(nBuds) {
   // trees and rocks near the rim
   const trunkMat = new THREE.MeshStandardMaterial({ color: toLinear('#A47551'), roughness: 1 });
   const leafCols = ['#7FCB8A', '#A6E3A1', '#6BBF7A', '#B9E8B0'].map((c) => new THREE.MeshStandardMaterial({ color: toLinear(c), roughness: 0.9, flatShading: true }));
-  leafCols.forEach((m, i) => seasonTint(m, ['#E8873A', '#F2C14E', '#D9573B', '#F0A35E'][i], 0.72));
+  // in winter the leaves go a frosted green rather than white, so trees still stand out against the snow
+  leafCols.forEach((m, i) => seasonTint(m, ['#E8873A', '#F2C14E', '#D9573B', '#F0A35E'][i], 0.6, ['#6F9483', '#86A898', '#62897A', '#93B2A4'][i]));
   const rockMat = new THREE.MeshStandardMaterial({ color: toLinear('#B7B5C6'), roughness: 1, flatShading: true });
+  seasonTint(rockMat, null, 0.75, '#7D7891');   // rocks darken in the snow: pale grey on white is invisible
   const place = (minR, maxR, clear, rnd) => {
     for (let tries = 0; tries < 40; tries++) {
       const a = rnd() * Math.PI * 2, r = R * islandEdge(a, seed) * (minR + rnd() * (maxR - minR));
@@ -1054,7 +1057,8 @@ function buildTown() {
   instanced(new THREE.CylinderGeometry(0.27, 0.3, 0.06, 8), stoneMat, stonePts, 0.035);
   // the campfire square: worn ground inside the ring of stones
   const groundMat = TM('#C4A772', { roughness: 1, polygonOffset: true, polygonOffsetFactor: -1 });
-  seasonTint(dirtMat, null, 0.5); seasonTint(stoneMat, null, 0.35); seasonTint(groundMat, null, 0.42);
+  // paths are kept clear of snow: a little frost, their own color
+  seasonTint(dirtMat, null, 0.35, '#9E8C74'); seasonTint(stoneMat, null, 0.5, '#8F8576'); seasonTint(groundMat, null, 0.3, '#A8936E');
   const ground = new THREE.Mesh(new THREE.CircleGeometry(SQ + 0.25, 40), groundMat);
   ground.rotation.x = -Math.PI / 2; ground.position.y = 0.012; group.add(ground);
   // the notice board, and a well once ten buds live here, either side of the road where it meets the square
@@ -1136,7 +1140,7 @@ function buildTown() {
   for (let i = solidFrom; i < obstacles.length; i++) obstacles[i].town = true;
   scene.add(group); town.group = group; town.dirt = dirtPts;
   // greenery changes with the seasons, and snow settles on every roof in winter
-  for (const [hex, fallHex] of [['#7FCB8A', '#E8873A'], ['#6BBF7A', '#D9573B'], ['#A6E3A1', '#F2C14E'], ['#8FD08A', '#B8B06A']]) if (townMats[hex]) seasonTint(townMats[hex], fallHex, hex === '#8FD08A' ? 0.9 : 0.72);
+  for (const [hex, fallHex] of [['#7FCB8A', '#E8873A'], ['#6BBF7A', '#D9573B'], ['#A6E3A1', '#F2C14E'], ['#8FD08A', '#B8B06A']]) if (townMats[hex]) seasonTint(townMats[hex], fallHex, hex === '#8FD08A' ? 0.9 : 0.6, hex === '#8FD08A' ? '#CCD7E6' : '#6F9483');
   addRoofSnow(group);
 }
 function homeAt(x, y) {
@@ -1972,8 +1976,8 @@ function applySeason() {
   const key = SEASON + '|' + wx.cover.toFixed(2);
   if (key === seasonal.applied) return;
   seasonal.applied = key;
-  // fall turns the leaves; in winter they stay a little brown until the snow covers them
-  const fallK = SEASON === 'fall' ? 1 : SEASON === 'winter' ? 0.5 : 0;
+  // fall turns the leaves; in winter they stay a little brown until the snow comes, then go a frosted green
+  const fallK = SEASON === 'fall' ? 1 : SEASON === 'winter' ? 0.5 * (1 - wx.cover) : 0;
   const c = new THREE.Color();
   for (const t of seasonal.tints) {
     c.copy(t.base); if (t.fall) c.lerp(t.fall, fallK);
