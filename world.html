@@ -132,6 +132,7 @@ body {
   -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
 }
 .camctl button svg { width: 18px; height: 18px; }
+.camctl button .cl { display: none; }
 .camctl button:disabled { opacity: .38; cursor: default; }
 .camctl button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 .badge { min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box; border-radius: 999px; background: #E2557A; color: #fff; font-size: 11.5px; font-weight: 600; display: inline-grid; place-items: center; }
@@ -458,23 +459,34 @@ body { transition: background 2s linear; }
 
 /* The top bar on smaller screens: icons without their words, then tighter, with the counts tucked onto the
    corners of their buttons, so that every button fits even when News, Games and Notes all have something. */
+/* Smaller screens (phones either way up, tablets): each button is a tile with its word under its icon, so every
+   button says what it does, with room between them. The camera buttons that aren't obvious say so too. */
 @media (max-width: 1100px) {
-  .pill .label { display: none; }
-}
-@media (max-width: 560px) {
-  .who span, .who a { display: none; }
-  .who { padding-right: 4px; }
-  .brand span:last-child { display: none; }
-  .topbar { left: max(10px, env(safe-area-inset-left, 0px)); right: max(10px, env(safe-area-inset-right, 0px)); gap: 6px; }
-  .right { gap: 5px; }
-  .pill, .pill.icon-only { position: relative; padding: 8px 9px; }
+  .who { display: none !important; }   /* (signing out is on the home page) */
+  .right { gap: 8px; }
+  .pill:not(.icon-only):not(.who) { position: relative; flex-direction: column; justify-content: center; gap: 4px; min-width: 54px; padding: 7px 8px 6px; border-radius: 15px; }
+  .pill:not(.icon-only):not(.who) svg { width: 19px; height: 19px; }
+  .pill .label { font-size: 11px; font-weight: 600; line-height: 1; }
+  .pill.icon-only { width: 44px; height: 44px; padding: 0; justify-content: center; border-radius: 15px; }
+  .pill.icon-only svg { width: 19px; height: 19px; }
   .pill .badge { position: absolute; top: -6px; right: -6px; min-width: 17px; height: 17px; font-size: 11px; }
-  .pill .newdot { position: absolute; top: -1px; right: -1px; margin: 0; }
-  .camctl { right: max(10px, env(safe-area-inset-right, 0px)); }
+  .pill .newdot { position: absolute; top: 3px; right: 3px; margin: 0; }
+  .camctl { top: calc(80px + env(safe-area-inset-top, 0px)); gap: 10px; }
+  .camctl button { width: 44px; height: 44px; }
+  .camctl button:has(.cl) { height: 54px; align-content: center; gap: 3px; }
+  .camctl button .cl { display: block; font: 600 10px/1 var(--font-display); }
+  .title { top: calc(84px + env(safe-area-inset-top, 0px)); }
+  #whoClose { top: calc(78px + env(safe-area-inset-top, 0px)) !important; }
 }
-@media (max-width: 380px) {
-  .who { display: none; }
-  .right { gap: 4px; }
+/* Phones held upright: the row of tiles takes the whole width, shared evenly. The bud mark at the left went home,
+   which My bud also does. */
+@media (max-width: 560px) {
+  .brand { display: none !important; }
+  .topbar { left: max(8px, env(safe-area-inset-left, 0px)); right: max(8px, env(safe-area-inset-right, 0px)); }
+  .right { flex: 1; gap: 6px; }
+  .pill:not(.icon-only):not(.who) { flex: 1 1 0; min-width: 0; max-width: 76px; padding: 7px 2px 6px; }
+  .pill.icon-only { flex: none; }
+  .camctl { right: max(8px, env(safe-area-inset-right, 0px)); }
 }
 @media (prefers-reduced-motion: reduce) {
   .bubble.pop, .card, .composer { animation: none; }
@@ -522,8 +534,8 @@ body { transition: background 2s linear; }
 <div class="camctl" id="camCtl" role="group" aria-label="Camera">
   <button type="button" id="camIn" aria-label="Zoom in" title="Zoom in"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
   <button type="button" id="camOut" aria-label="Zoom out" title="Zoom out"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14"/></svg></button>
-  <button type="button" id="camAll" aria-label="See the whole island" title="See the whole island"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/><ellipse cx="12" cy="12.5" rx="4.5" ry="2.6"/></svg></button>
-  <button type="button" id="findMe" aria-label="Find my bud" title="Find my bud" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 4c5 0 8 3 8 8.2 0 4.5-1.5 7.8-8 7.8s-8-3.3-8-7.8C4 7 7 4 12 4z"/><ellipse cx="9.3" cy="11.6" rx="1" ry="1.6" fill="currentColor" stroke="none"/><ellipse cx="14.7" cy="11.6" rx="1" ry="1.6" fill="currentColor" stroke="none"/></svg></button>
+  <button type="button" id="camAll" aria-label="See the whole island" title="See the whole island"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/><ellipse cx="12" cy="12.5" rx="4.5" ry="2.6"/></svg><span class="cl">See all</span></button>
+  <button type="button" id="findMe" aria-label="Find my bud" title="Find my bud" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 4c5 0 8 3 8 8.2 0 4.5-1.5 7.8-8 7.8s-8-3.3-8-7.8C4 7 7 4 12 4z"/><ellipse cx="9.3" cy="11.6" rx="1" ry="1.6" fill="currentColor" stroke="none"/><ellipse cx="14.7" cy="11.6" rx="1" ry="1.6" fill="currentColor" stroke="none"/></svg><span class="cl">Find me</span></button>
 </div>
 <div class="title" id="title"><h1 id="titleText">Bud island</h1><p id="titleSub">Everyone&rsquo;s buds live here.</p></div>
 <div class="hint" id="hint">Drag to look around &middot; scroll to zoom in anywhere &middot; tap a bud to say hi</div>
