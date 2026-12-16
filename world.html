@@ -190,6 +190,24 @@ body { transition: background 2s linear; }
   padding: 13px 24px; border-radius: 999px; border: 0; background: var(--me); color: var(--me-ink); cursor: pointer;
   box-shadow: 0 12px 28px -12px var(--shadow);
 }
+/* walking your own bud: the button that starts it, the one that ends it, and the two thumbsticks on a phone */
+.walkbtn { position: fixed; z-index: 4; left: max(14px, env(safe-area-inset-left, 0px)); bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+  display: inline-flex; align-items: center; gap: 8px; font: inherit; font-weight: 600; font-size: 15px; min-height: 46px; padding: 10px 16px 10px 12px;
+  border-radius: 999px; border: 0; background: var(--me); color: var(--me-ink); cursor: pointer; box-shadow: 0 10px 26px -12px var(--shadow); }
+.walkbtn svg { width: 22px; height: 22px; }
+.walkbtn[hidden], .walkdone[hidden], .vstick[hidden], .jumpbtn[hidden] { display: none; }
+.walkdone { position: fixed; z-index: 6; left: 0; right: 0; margin-inline: auto; width: max-content; top: calc(env(safe-area-inset-top, 0px) + 58px);
+  font: inherit; font-weight: 600; font-size: 15px; min-height: 44px; padding: 10px 18px; border-radius: 999px; border: 1px solid var(--chip-line);
+  background: var(--chip); color: var(--ink); cursor: pointer; -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
+body.driving #whoClose, body.driving .walkbtn { display: none !important; }
+body.driving .sail { bottom: calc(150px + env(safe-area-inset-bottom, 0px)); }
+.vstick { position: fixed; z-index: 3; width: 112px; height: 112px; margin: -56px 0 0 -56px; border-radius: 50%; border: 2px solid rgba(255,255,255,.75);
+  background: rgba(255,255,255,.16); pointer-events: none; transition: opacity .2s; opacity: .55; }
+.vstick.on { opacity: 1; transition: none; }
+.vstick i { position: absolute; left: 50%; top: 50%; width: 46px; height: 46px; margin: -23px 0 0 -23px; border-radius: 50%; background: rgba(255,255,255,.9); box-shadow: 0 2px 8px rgba(0,0,0,.2); }
+.vstick b { position: absolute; left: 0; right: 0; top: calc(100% + 6px); text-align: center; font: 600 11px/1 var(--font-display, inherit); color: rgba(255,255,255,.95); text-shadow: 0 1px 4px rgba(0,0,0,.45); }
+.jumpbtn { position: fixed; z-index: 4; right: max(150px, calc(env(safe-area-inset-right, 0px) + 150px)); bottom: calc(150px + env(safe-area-inset-bottom, 0px)); width: 56px; height: 56px;
+  border-radius: 50%; border: 2px solid rgba(255,255,255,.8); background: rgba(255,255,255,.3); color: #fff; font: 700 12px/1 inherit; text-shadow: 0 1px 4px rgba(0,0,0,.4); touch-action: none; }
 #sailFade { position: fixed; inset: 0; z-index: 60; background: #FFFDF8; opacity: 0; pointer-events: none; transition: opacity .55s ease; }
 #sailFade.on { opacity: 1; }
 
@@ -476,7 +494,7 @@ body { transition: background 2s linear; }
   .camctl button:has(.cl) { height: 54px; align-content: center; gap: 3px; }
   .camctl button .cl { display: block; font: 600 10px/1 var(--font-display); }
   .title { top: calc(84px + env(safe-area-inset-top, 0px)); }
-  #whoClose { top: calc(78px + env(safe-area-inset-top, 0px)) !important; }
+  #whoClose, .walkdone { top: calc(78px + env(safe-area-inset-top, 0px)) !important; }
 }
 /* Phones held upright: the row of tiles takes the whole width, shared evenly. The bud mark at the left went home,
    which My bud also does. */
@@ -539,6 +557,11 @@ body { transition: background 2s linear; }
 </div>
 <div class="title" id="title"><h1 id="titleText">Bud island</h1><p id="titleSub">Everyone&rsquo;s buds live here.</p></div>
 <div class="hint" id="hint">Drag to look around &middot; scroll to zoom in anywhere &middot; tap a bud to say hi</div>
+<button type="button" class="walkbtn" id="walkBtn" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 4c5 0 8 3 8 8.2 0 4.5-1.5 7.8-8 7.8s-8-3.3-8-7.8C4 7 7 4 12 4z"/><ellipse cx="9.3" cy="11.6" rx="1" ry="1.6" fill="currentColor" stroke="none"/><ellipse cx="14.7" cy="11.6" rx="1" ry="1.6" fill="currentColor" stroke="none"/></svg>Walk as your bud</button>
+<button type="button" class="walkdone" id="walkDone" hidden>Done walking</button>
+<div class="vstick" id="moveStick" hidden><i></i><b>move</b></div>
+<div class="vstick" id="lookStick" hidden><i></i><b>look</b></div>
+<button type="button" class="jumpbtn" id="jumpBtn" hidden>hop</button>
 <button type="button" class="sail" id="sailBtn" hidden>Sail to Lighthouse Rock</button>
 <div class="dinnerbar" id="dinnerBar" hidden><span id="dinnerText"></span><a href="/far">Join them</a></div>
 <div id="sailFade"></div>
@@ -2522,7 +2545,7 @@ function updateBud(bud, dt) {
         const ox = bud.x - o.x, oz = bud.z - o.z, od = Math.hypot(ox, oz) || 1;
         if (od < 1.5) { mx += ox / od * 1.4; mz += oz / od * 1.4; }
         // bumping into someone: maybe stop and say hi
-        if (od < 2.1 && bud.greetCooldown <= 0 && o.greetCooldown <= 0 && o.state !== 'greet' && o.state !== 'act' && !o.held && !bud.held && Math.random() < 0.35) {
+        if (od < 2.1 && bud.greetCooldown <= 0 && o.greetCooldown <= 0 && !o.driven && o.state !== 'greet' && o.state !== 'act' && !o.held && !bud.held && Math.random() < 0.35) {
           startGreeting(bud, o); return;
         }
       }
@@ -2559,7 +2582,7 @@ function updateBud(bud, dt) {
   if (T > bud.blinkAt) { bud.blinkStart = T; bud.blinkAt = T + (Math.random() < 0.15 ? 0.3 : rand(2.5, 6)); }
 
   // place it
-  const moving = bud.state === 'walk' || (bud.state === 'act' && bud.act && bud.act.moving) || (bud.state === 'board' && (ferry.stage === 'walk' || ferry.stage === 'pier')) || (bud.state === 'dine' && bud.dine && !bud.dine.hop);
+  const moving = (bud.state === 'drive' && Math.hypot(bud.vx || 0, bud.vz || 0) > 0.3) || bud.state === 'walk' || (bud.state === 'act' && bud.act && bud.act.moving) || (bud.state === 'board' && (ferry.stage === 'walk' || ferry.stage === 'pier')) || (bud.state === 'dine' && bud.dine && !bud.dine.hop);
   const hopY = moving ? Math.abs(Math.sin(bud.hopPhase)) * 0.22 * RM : 0;
   bud.root.position.set(bud.x, 0, bud.z);
   bud.hop.position.y = bud.y + hopY;
@@ -2584,7 +2607,7 @@ function updateBud(bud, dt) {
 // Each bud has a favorite thing (its hobby) and does it more often than the rest.
 const ACTS = ['clouds', 'nap', 'explore', 'flowers', 'hop', 'tag', 'fire', 'koi', 'shelter', 'snowbud'];
 const HOBBY_ACT = { clouds: 'clouds', stargazing: 'clouds', explore: 'explore', pebbles: 'explore', flowers: 'flowers', hopping: 'hop', naps: 'nap', races: 'tag' };
-const busy = (b) => !b.placed || b.held || b.pose || b.rush || b.state === 'drop' || b.state === 'act' || b.state === 'greet';
+const busy = (b) => !b.placed || b.driven || b.held || b.pose || b.rush || b.state === 'drop' || b.state === 'act' || b.state === 'greet';
 
 /* ---------------- the living island (lib/agents.js) ----------------
    The server runs a turn every half hour: each bud with a character sheet chooses what to do, and the island decides what
@@ -3233,7 +3256,7 @@ function focusOn(thing, secs = Infinity, dist = focusDist()) {
   camGoal.dist = Math.min(camGoal.dist, Math.max(minDist(), dist));
 }
 // is the camera held on something you're in the middle of (a card, a note, a photo)?
-const pinned = () => !!cam.follow && (cam.follow === cardBud || (cardHome && cam.follow === cardHome.at) || cam.follow === composing || !!photo);
+const pinned = () => drive.on || !!cam.follow && (cam.follow === cardBud || (cardHome && cam.follow === cardHome.at) || cam.follow === composing || !!photo);
 const GROUND = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), groundHit = new THREE.Vector3(), probe = new THREE.PerspectiveCamera();
 // The spot on the ground under a point on the screen (null if that's sky, or well off the island).
 // settled: as the picture will be once the camera has finished gliding to where it's heading. Zooming and
@@ -3339,18 +3362,20 @@ let drag = null, pinch = null, lastTap = null;
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 canvas.addEventListener('pointerdown', (e) => {
   canvas.setPointerCapture(e.pointerId);
+  if (stickDown(e)) return;
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (pointers.size === 2) {
     const [a, b] = [...pointers.values()];
     pinch = { d: Math.max(20, Math.hypot(a.x - b.x, a.y - b.y)), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; drag = null;
   } else if (pointers.size === 1) {
     // a plain drag looks around; a right-drag, a middle-drag or shift and drag slides across the island
-    const sliding = e.pointerType === 'mouse' && (e.button === 2 || e.button === 1 || e.shiftKey);
+    const sliding = !drive.on && e.pointerType === 'mouse' && (e.button === 2 || e.button === 1 || e.shiftKey);
     drag = { x: e.clientX, y: e.clientY, px: e.clientX, py: e.clientY, yaw: cam.yaw, pitch: cam.pitch, moved: false, sliding };
   }
   cam.lastInput = T;
 });
 canvas.addEventListener('pointermove', (e) => {
+  if (stickMove(e)) return;
   hoverAt(e.clientX, e.clientY);
   if (!pointers.has(e.pointerId)) return;
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -3376,9 +3401,11 @@ canvas.addEventListener('pointermove', (e) => {
     return;
   }
   cam.yaw = drag.yaw - dx * 0.006;
-  cam.pitch = clamp(drag.pitch + dy * 0.004, 0.18, 1.25);
+  cam.pitch = clamp(drag.pitch + dy * 0.004, drive.on ? 0.06 : 0.18, 1.25);
+  drive.turnTo = null;
 });
 function endPointer(e) {
+  if (stickUp(e)) return;
   pointers.delete(e.pointerId);
   if (pointers.size < 2) pinch = null;
   if (drag && !drag.moved && !drag.sliding && pointers.size === 0 && e.type === 'pointerup') tapAt(e.clientX, e.clientY);
@@ -3390,7 +3417,7 @@ function tapAt(x, y) {
   lastTap = { t: now, x, y };
   const hit = clickAt(x, y);
   // a double tap on open ground flies in to that spot
-  if (twice && !hit && !game && !photo && !composing) {
+  if (twice && !hit && !game && !photo && !composing && !drive.on) {
     const p = groundAt(x, y);
     if (p && Math.hypot(p.x, p.z) < R) { flyTo(p); hideHint(); lastTap = null; }
   }
@@ -3413,6 +3440,7 @@ addEventListener('keydown', (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey || game || photo || composing) return;
   const t = e.target;
   if (t && t.closest && t.closest('input, textarea, select, [contenteditable], .card, .paper-wrap, .booth')) return;
+  if (driveKey(e)) return;
   const step = cam.dist * 0.14, fx = Math.sin(cam.yaw), fz = Math.cos(cam.yaw);   // (fx, fz): from what you're looking at, toward you
   if (e.key === 'ArrowUp') slide(-fx * step, -fz * step);
   else if (e.key === 'ArrowDown') slide(fx * step, fz * step);
@@ -3424,6 +3452,137 @@ addEventListener('keydown', (e) => {
   else return;
   e.preventDefault(); hideHint();
 });
+
+/* ---------------- walking your own bud ----------------
+   "Walk as your bud" takes over your bud from whatever it was doing: the rest of the island carries on around you.
+   The camera rides behind it. On a computer: WASD or the arrow keys walk (shift runs), dragging the mouse looks
+   around, space hops, Esc lets it go. On a phone: two thumbsticks, the left one walks and the right one looks;
+   a quick tap still taps whatever is under your finger. */
+const drive = { on: false, bud: null, keys: new Set(), sticks: new Map(), move: { x: 0, y: 0 }, look: { x: 0, y: 0 }, turnTo: null };
+const COARSE = matchMedia('(pointer: coarse)').matches;
+const walkBtn = document.getElementById('walkBtn'), walkDone = document.getElementById('walkDone'), jumpBtn = document.getElementById('jumpBtn');
+const stickEl = { move: document.getElementById('moveStick'), look: document.getElementById('lookStick') };
+const DRIVE_KEYS = { KeyW: [0, -1], ArrowUp: [0, -1], KeyS: [0, 1], ArrowDown: [0, 1], KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0] };
+const canDrive = (b) => b && b.placed && !b.gameHidden && !game && !photo && !composing && !ferry.stage && !['drop', 'board', 'dine'].includes(b.state);
+function restSticks() {
+  // where the thumbsticks wait: down in the bottom corners
+  const y = innerHeight - 110;
+  for (const [k, el] of Object.entries(stickEl)) {
+    if ([...drive.sticks.values()].some((s) => s.kind === k)) continue;
+    el.style.left = (k === 'move' ? 88 : innerWidth - 88) + 'px'; el.style.top = y + 'px';
+    el.firstElementChild.style.transform = ''; el.classList.remove('on');
+  }
+}
+// Your bud's job (shoveling, building, fishing...) waits while you walk it: it puts down its tool and whatever it
+// was carrying, lets go of the spot it was working so someone else can take it, and picks the job back up when you
+// hand it back. (typeof: the jobs live further down the page, and this still runs if they aren't there.)
+function pauseJob(b) {
+  if (b.jw) b.jw.claim = null;
+  if (typeof holdTool === 'function') holdTool(b, null);
+  if (typeof carryLoad === 'function') carryLoad(b, null);
+}
+function startDrive() {
+  const b = myBud();
+  if (!canDrive(b)) return;
+  closeCard();
+  if (b.state === 'act') endActivity(b);
+  pauseJob(b);
+  if (b.partner && b.partner.partner === b) { b.partner.partner = null; }
+  Object.assign(b, { state: 'drive', driven: true, target: null, partner: null, onArrive: null, greetOnArrive: null, look: null, lookCameraUntil: 0, held: false, rush: false, vx: 0, vz: 0 });
+  drive.on = true; drive.bud = b; drive.keys.clear(); drive.move = { x: 0, y: 0 }; drive.look = { x: 0, y: 0 };
+  // ride in behind it, a little above
+  cam.follow = b; cam.followUntil = Infinity; cam.lastInput = T;
+  camGoal.dist = clamp(distFor(9), minDist(), maxDist());
+  camGoal.pitch = 0.36; setTimeout(() => { if (drive.on) camGoal.pitch = null; }, 900);
+  drive.turnTo = b.heading + Math.PI;
+  document.body.classList.add('driving');
+  walkDone.hidden = false; walkBtn.hidden = true;
+  if (COARSE) { stickEl.move.hidden = stickEl.look.hidden = false; jumpBtn.hidden = false; restSticks(); }
+  hint.textContent = COARSE ? 'Left thumb walks · right thumb looks around' : 'WASD or arrows to walk · drag to look around · space to hop · Esc to stop';
+  hint.classList.remove('gone'); clearTimeout(drive.hintT); drive.hintT = setTimeout(hideHint, 6000);
+  say(b, pick(['let’s go!', 'where to?', 'ooh, my turn!', 'lead the way!']), 1500); b.syv -= 0.1; S.play('pop', { gain: 0.5 });
+}
+function stopDrive() {
+  if (!drive.on) return;
+  const b = drive.bud;
+  drive.on = false; drive.bud = null; drive.keys.clear(); drive.sticks.clear(); drive.turnTo = null;
+  if (b) { b.driven = false; if (b.state === 'drive') { b.state = 'idle'; b.timer = rand(0.6, 1.6); } b.vx = b.vz = 0; }   // (a short rest, then back to work if it has a job)
+  if (cam.follow === b) cam.followUntil = T + 1.5;
+  camGoal.pitch = null;
+  document.body.classList.remove('driving');
+  walkDone.hidden = true; jumpBtn.hidden = true; stickEl.move.hidden = stickEl.look.hidden = true;
+  walkBtn.hidden = !myBud();
+  hideHint();
+}
+function hopMine() { const b = drive.bud; if (b && b.y === 0 && b.state === 'drive') { takeOff(b, JUMP_V * 0.9); S.play('boing', { gain: 0.4 }); } }
+function driveKey(e) {
+  if (!drive.on) return false;
+  if (e.code === 'Escape') { stopDrive(); e.preventDefault(); return true; }
+  if (DRIVE_KEYS[e.code]) { drive.keys.add(e.code); e.preventDefault(); hideHint(); return true; }
+  if (e.code === 'Space') { if (!e.repeat) hopMine(); e.preventDefault(); return true; }
+  if (e.key === 'Shift') { drive.run = true; return true; }
+  return false;
+}
+addEventListener('keyup', (e) => { drive.keys.delete(e.code); if (e.key === 'Shift') drive.run = false; });
+addEventListener('blur', () => { drive.keys.clear(); drive.run = false; });
+// touch, while walking: the left half of the screen is the walking stick, the right half the looking stick
+function stickDown(e) {
+  if (!drive.on || e.pointerType === 'mouse') return false;
+  const kind = e.clientX < innerWidth / 2 ? 'move' : 'look';
+  if ([...drive.sticks.values()].some((s) => s.kind === kind)) return true;
+  drive.sticks.set(e.pointerId, { kind, x0: e.clientX, y0: e.clientY, moved: false });
+  const el = stickEl[kind]; el.style.left = e.clientX + 'px'; el.style.top = e.clientY + 'px'; el.classList.add('on');
+  return true;
+}
+function stickMove(e) {
+  const s = drive.sticks.get(e.pointerId);
+  if (!s) return false;
+  const dx = e.clientX - s.x0, dy = e.clientY - s.y0, d = Math.hypot(dx, dy);
+  if (d > 8) { s.moved = true; hideHint(); }
+  const k = Math.min(1, d / 52), x = dx / (d || 1) * k, y = dy / (d || 1) * k;
+  drive[s.kind] = { x, y }; if (s.kind === 'look') drive.turnTo = null;
+  stickEl[s.kind].firstElementChild.style.transform = `translate(${x * 34}px, ${y * 34}px)`;
+  return true;
+}
+function stickUp(e) {
+  const s = drive.sticks.get(e.pointerId);
+  if (!s) return false;
+  drive.sticks.delete(e.pointerId); drive[s.kind] = { x: 0, y: 0 };
+  if (!s.moved && e.type === 'pointerup') tapAt(e.clientX, e.clientY);
+  restSticks();
+  return true;
+}
+function driveTick(dt) {
+  if (!drive.on) { const off = !canDrive(myBud()); if (walkBtn.hidden !== off) walkBtn.hidden = off; return; }
+  const b = drive.bud;
+  if (!b || b.gameHidden || game || photo || ferry.stage || b.state === 'board' || b.state === 'dine') { stopDrive(); return; }
+  // something else on the island tried to pull your bud into what it's doing: you're steering, so it stays with you
+  if (b.state !== 'drive') { if (b.state === 'act') endActivity(b); pauseJob(b); Object.assign(b, { state: 'drive', target: null, partner: null, onArrive: null, greetOnArrive: null, look: null }); }
+  // the camera stays with your bud, unless you've opened a card or a note for someone
+  if (!cardBud && !composing && !cardHome) { cam.follow = b; cam.followUntil = Infinity; }
+  // looking: the right stick turns the view, at a pace
+  const lx = drive.look.x, ly = drive.look.y;
+  if (Math.hypot(lx, ly) > 0.08) { cam.yaw -= lx * Math.abs(lx) * dt * 3.2; cam.pitch = clamp(cam.pitch + ly * Math.abs(ly) * dt * 1.6, 0.06, 1.25); cam.lastInput = T; }
+  if (drive.turnTo != null) { const a = angleTo(cam.yaw, drive.turnTo); cam.yaw += a * Math.min(1, dt * 4); if (Math.abs(a) < 0.01) drive.turnTo = null; }
+  // walking: forward is wherever the camera is looking
+  let x = drive.move.x, y = drive.move.y;
+  for (const k of drive.keys) { x += DRIVE_KEYS[k][0]; y += DRIVE_KEYS[k][1]; }
+  const m = Math.hypot(x, y); if (m > 1) { x /= m; y /= m; }
+  const busyNow = !!(cardBud || composing);
+  const sy = Math.sin(cam.yaw), cy = Math.cos(cam.yaw), pace = (drive.run || m > 0.97 && COARSE ? 6.2 : 4);
+  const vx = busyNow ? 0 : (x * cy + y * sy) * pace, vz = busyNow ? 0 : (-x * sy + y * cy) * pace;
+  moveSmoothly(b, vx, vz, dt, 9);
+  if (Math.hypot(b.vx, b.vz) > 0.3) { b.hopPhase += dt * (6 + Math.hypot(b.vx, b.vz) * 1.2); if (Math.hypot(b.vx, b.vz) > 0.6) b.heading += angleTo(b.heading, Math.atan2(b.vx, b.vz)) * Math.min(1, dt * 10); }
+  else b.hopPhase = 0;
+  // walk up to the head of the dock and the ferry offers you a ride
+  const atDock = town.boat && town.group && town.group.visible && !dinner.stage && Math.hypot(b.x - 0.2, b.z - (WALK_R - 0.3)) < 2.4;
+  if (atDock && !drive.atDock) tapFerry();
+  drive.atDock = atDock;
+}
+walkBtn.addEventListener('click', startDrive);
+walkDone.addEventListener('click', stopDrive);
+jumpBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); hopMine(); });
+addEventListener('resize', () => { if (drive.on) restSticks(); });
 
 /* ---------------- the friendship tree: a heart for every friendship on the island ---------------- */
 // It stands near the campfire and grows as the server makes friends. Your friends' hearts glow; hearts
@@ -5376,6 +5535,7 @@ function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now; T += dt;
   setClock(T);
   for (const bud of buds) if (bud.placed && !bud.gameHidden) { updateBud(bud, dt); drawFace(bud); animateStickies(bud, dt); }
+  driveTick(dt);
   separateBuds();
   photoTick();
   gameTick(dt);
