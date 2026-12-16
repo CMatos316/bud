@@ -693,7 +693,7 @@ function buildIsland(nBuds) {
   const grassSide = new THREE.MeshStandardMaterial({ color: toLinear('#6DB774'), roughness: 0.95, envMapIntensity: 0.35 });
   const top = new THREE.Mesh(topGeo, [grass, grassSide]); top.userData.ground = true; group.add(top);
   // (the snow is a soft blue-grey, not white: in the midday sun white burns out and everything on it disappears)
-  seasonTint(grass, '#A4C27A', 0.92, '#B7C5D8'); seasonTint(grassSide, '#8DAE6C', 0.85, '#9AAAC0');
+  seasonTint(grass, '#A4C27A', 0.95, '#C9D9EC'); seasonTint(grassSide, '#8DAE6C', 0.85, '#A9BCD4');
 
   // rocky underside, a lumpy upside-down cone
   const h = R * 0.85;
