@@ -3473,11 +3473,20 @@ function restSticks() {
     el.firstElementChild.style.transform = ''; el.classList.remove('on');
   }
 }
+// Your bud's job (shoveling, building, fishing...) waits while you walk it: it puts down its tool and whatever it
+// was carrying, lets go of the spot it was working so someone else can take it, and picks the job back up when you
+// hand it back. (typeof: the jobs live further down the page, and this still runs if they aren't there.)
+function pauseJob(b) {
+  if (b.jw) b.jw.claim = null;
+  if (typeof holdTool === 'function') holdTool(b, null);
+  if (typeof carryLoad === 'function') carryLoad(b, null);
+}
 function startDrive() {
   const b = myBud();
   if (!canDrive(b)) return;
   closeCard();
   if (b.state === 'act') endActivity(b);
+  pauseJob(b);
   if (b.partner && b.partner.partner === b) { b.partner.partner = null; }
   Object.assign(b, { state: 'drive', driven: true, target: null, partner: null, onArrive: null, greetOnArrive: null, look: null, lookCameraUntil: 0, held: false, rush: false, vx: 0, vz: 0 });
   drive.on = true; drive.bud = b; drive.keys.clear(); drive.move = { x: 0, y: 0 }; drive.look = { x: 0, y: 0 };
@@ -3497,7 +3506,7 @@ function stopDrive() {
   if (!drive.on) return;
   const b = drive.bud;
   drive.on = false; drive.bud = null; drive.keys.clear(); drive.sticks.clear(); drive.turnTo = null;
-  if (b) { b.driven = false; if (b.state === 'drive') { b.state = 'idle'; b.timer = rand(2, 4); } b.vx = b.vz = 0; }
+  if (b) { b.driven = false; if (b.state === 'drive') { b.state = 'idle'; b.timer = rand(0.6, 1.6); } b.vx = b.vz = 0; }   // (a short rest, then back to work if it has a job)
   if (cam.follow === b) cam.followUntil = T + 1.5;
   camGoal.pitch = null;
   document.body.classList.remove('driving');
@@ -3548,7 +3557,7 @@ function driveTick(dt) {
   const b = drive.bud;
   if (!b || b.gameHidden || game || photo || ferry.stage || b.state === 'board' || b.state === 'dine') { stopDrive(); return; }
   // something else on the island tried to pull your bud into what it's doing: you're steering, so it stays with you
-  if (b.state !== 'drive') { if (b.state === 'act') endActivity(b); Object.assign(b, { state: 'drive', target: null, partner: null, onArrive: null, greetOnArrive: null, look: null }); }
+  if (b.state !== 'drive') { if (b.state === 'act') endActivity(b); pauseJob(b); Object.assign(b, { state: 'drive', target: null, partner: null, onArrive: null, greetOnArrive: null, look: null }); }
   // the camera stays with your bud, unless you've opened a card or a note for someone
   if (!cardBud && !composing && !cardHome) { cam.follow = b; cam.followUntil = Infinity; }
   // looking: the right stick turns the view, at a pace
