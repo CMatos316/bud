@@ -631,6 +631,7 @@ const angleTo = (from, to) => Math.atan2(Math.sin(to - from), Math.cos(to - from
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
 renderer.setClearColor(0x000000, 0);
 renderer.outputEncoding = THREE.sRGBEncoding;
+renderer.localClippingEnabled = true;   // (a house being built is cut off at the height its walls have reached)
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 600);
 const hemi = new THREE.HemisphereLight(0xffffff, 0x8d96b8, 0.45); scene.add(hemi);
@@ -692,8 +693,9 @@ function buildIsland(nBuds) {
   const grass = new THREE.MeshStandardMaterial({ color: toLinear('#86CF86'), roughness: 0.95, envMapIntensity: 0.35 });
   const grassSide = new THREE.MeshStandardMaterial({ color: toLinear('#6DB774'), roughness: 0.95, envMapIntensity: 0.35 });
   const top = new THREE.Mesh(topGeo, [grass, grassSide]); top.userData.ground = true; group.add(top);
-  // (the snow is a soft blue-grey, not white: in the midday sun white burns out and everything on it disappears)
-  seasonTint(grass, '#A4C27A', 0.95, '#C9D9EC'); seasonTint(grassSide, '#8DAE6C', 0.85, '#A9BCD4');
+  // the snow is a soft white with only a breath of blue in it: whiter than this burns out in the midday sun and
+  // everything on it disappears; any bluer (it was #C9D9EC until Dec 16) and it reads as ice, not snow
+  seasonTint(grass, '#A4C27A', 1, '#E8EDF2'); seasonTint(grassSide, '#8DAE6C', 1, '#C9D3DE');
 
   // rocky underside, a lumpy upside-down cone
   const h = R * 0.85;
@@ -745,7 +747,7 @@ function buildIsland(nBuds) {
       t.add(leaf);
     }
     t.position.set(p.x, 0, p.z); group.add(t); seasonal.trees.push(t); t.userData.ph = tr() * 6;
-    obstacles.push({ x: p.x, z: p.z, r: 0.9 * s });
+    obstacles.push({ x: p.x, z: p.z, r: 0.9 * s, tree: t });   // (a woodcutter shakes it)
   }
   for (let i = 0; i < Math.round(R * 0.3); i++) {
     const rr = seeded('rock:' + i), p = place(0.35, 0.9, 1.2, rr); if (!p) continue;
@@ -957,21 +959,33 @@ function flower(r, x, y, z) {
   flowerGeo = flowerGeo || new THREE.SphereGeometry(0.09, 7, 5);
   const m = new THREE.Mesh(flowerGeo, townMat(FLOWER_COLS[Math.floor(r() * FLOWER_COLS.length)])); m.position.set(x, y, z); seasonal.flowers.push(m); return m;
 }
-const NEW_HOME_MS = 3 * 864e5;   // a newcomer's first days are in a tent
+// A newcomer's home is built over their first few days: the town's builders put it up where everyone can see,
+// walls rising, then the roof, inside a scaffold. (It used to be a tent until the house simply appeared.)
+// ?build=<bud id> shows that bud's home half built, to preview it.
+const NEW_HOME_MS = 3 * 864e5;
+const BUILD_PREVIEW = params.get('build');
 function makeHome(h) {
   const r = seeded('home:' + h.id), g = new THREE.Group();
   const drawn = HOME_KINDS[Math.floor(r() * HOME_KINDS.length)];   // (always drawn, so a home keeps its colours whatever shape it takes)
-  const kind = h.kind !== 'founder' && Date.now() - h.at < NEW_HOME_MS ? 'tent' : drawn;
+  const age = BUILD_PREVIEW === h.id ? NEW_HOME_MS * 0.45 : Date.now() - h.at;
+  const building = (h.kind !== 'founder' || BUILD_PREVIEW === h.id) && age < NEW_HOME_MS;
+  const kind = drawn;
   const u = {
     id: h.id, kind, group: g, bounce: 0,
     wall: TM(HOME_WALLS[Math.floor(r() * HOME_WALLS.length)]), roof: TM(HOME_ROOFS[Math.floor(r() * HOME_ROOFS.length)], { roughness: 0.9 }),
     door: townMat(HOME_DOORS[Math.floor(r() * HOME_DOORS.length)]),
   };
   HOME_SHAPES[kind](g, r, u);
+  if (building) buildingSite(u, h, age);
   // out front: a mailbox in the roof's color, a few flowers either side of the path, maybe a bush
   const side = r() < 0.5 ? -1 : 1; u.side = side;
   g.add(TBOX(0.07, 0.75, 0.07, townMat(WOOD), side * 0.95, 0.375, 1.2));
-  g.add(TBOX(0.28, 0.22, 0.36, u.roof, side * 0.95, 0.84, 1.2));
+  g.add(TBOX(0.28, 0.22, 0.36, u.site ? (u.box = u.roof.clone(), u.box.clippingPlanes = null, u.box) : u.roof, side * 0.95, 0.84, 1.2));
+  if (u.site) {   // the planks waiting to go up, on the other side of the path from the mailbox
+    const pile = new THREE.Group(), wood = townMat('#C9965F');
+    for (let k = 0; k < 4; k++) pile.add(TBOX(0.95, 0.07, 0.2, wood, 0, 0.04 + Math.floor(k / 2) * 0.075, (k % 2) * 0.24 - 0.12));
+    pile.position.set(-side * 1.05, 0, 1.3); pile.rotation.y = 0.15 * side; g.add(pile); u.site.pile = pile;
+  }
   const nf = 3 + Math.floor(r() * 4);
   for (let k = 0; k < nf; k++) { const fx = (0.4 + r() * 0.5) * (r() < 0.5 ? -1 : 1); g.add(flower(r, fx, 0.1, 1.05 + r() * 0.25)); }
   if (r() < 0.45) { const b = new THREE.Mesh(new THREE.SphereGeometry(0.36, 10, 8), townMat('#6BBF7A')); b.scale.y = 0.8; b.position.set(-side * 0.98, 0.26, 0.7); g.add(b); }
@@ -997,6 +1011,7 @@ function colorHome(id, img) {
   }
   u.wall.color.copy(new THREE.Color(r / n / 255, gg / n / 255, b / n / 255).lerp(new THREE.Color(1, 1, 1), 0.38)).convertSRGBToLinear();
   u.roof.color.copy(new THREE.Color(best[0] / 255, best[1] / 255, best[2] / 255).lerp(new THREE.Color(1, 1, 0.92), 0.2)).convertSRGBToLinear();
+  if (u.box) u.box.color.copy(u.roof.color);
 }
 function townLamp(x, z) {
   const g = new THREE.Group();
@@ -1008,10 +1023,10 @@ function townLamp(x, z) {
 // a small round tree for the gaps between homes; some have fruit, some are just bushes
 function townTree(seed) {
   const g = new THREE.Group(), r = seeded(seed), s = 0.75 + r() * 0.4;
-  if (r() < 0.3) { const b = new THREE.Mesh(new THREE.SphereGeometry(0.5 * s, 10, 8), townMat('#7FCB8A')); b.scale.y = 0.75; b.position.y = 0.34 * s; g.add(b); g.userData.r = 0.45; return g; }
+  if (r() < 0.3) { const b = new THREE.Mesh(new THREE.SphereGeometry(0.5 * s, 10, 8), townMat('#7FCB8A')); b.scale.y = 0.75; b.position.y = 0.34 * s; g.add(b); g.userData.r = 0.45; g.userData.picks = 'bush'; return g; }
   g.add(TCYL(0.11 * s, 0.15 * s, 0.9 * s, 7, townMat('#A47551'), 0, 0.45 * s, 0));
   const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.72 * s, 12, 10), townMat(['#7FCB8A', '#6BBF7A', '#A6E3A1'][Math.floor(r() * 3)])); leaf.position.y = 1.3 * s; leaf.scale.y = 0.9; g.add(leaf);
-  if (r() < 0.45) { const col = townMat(r() < 0.5 ? '#FF7A6B' : '#FFC23E'); for (let k = 0; k < 4; k++) { const fr = new THREE.Mesh(new THREE.SphereGeometry(0.085, 7, 5), col), a = r() * 6.28; fr.position.set(Math.cos(a) * 0.6 * s, (1.15 + r() * 0.4) * s, Math.sin(a) * 0.6 * s); g.add(fr); } }
+  if (r() < 0.45) { g.userData.picks = 'fruit'; const col = townMat(r() < 0.5 ? '#FF7A6B' : '#FFC23E'); for (let k = 0; k < 4; k++) { const fr = new THREE.Mesh(new THREE.SphereGeometry(0.085, 7, 5), col), a = r() * 6.28; fr.position.set(Math.cos(a) * 0.6 * s, (1.15 + r() * 0.4) * s, Math.sin(a) * 0.6 * s); g.add(fr); } }
   g.userData.r = 0.55; return g;
 }
 
@@ -1106,7 +1121,7 @@ function buildTown() {
     for (let tries = 0; tries < 30; tries++) {
       const a = tr() * Math.PI * 2, rr = Math.sqrt(tr()) * Math.min(reach, WALK_R), x = Math.cos(a) * rr, z = Math.sin(a) * rr;
       if (townBlocked(x, z, 0.7) || nearHome(x, z, 1.0) || obstacles.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + 0.9)) continue;
-      const t = townTree('towntree:' + i); t.position.set(x, 0, z); group.add(t); obstacles.push({ x, z, r: t.userData.r });
+      const t = townTree('towntree:' + i); t.position.set(x, 0, z); group.add(t); obstacles.push({ x, z, r: t.userData.r, picks: t.userData.picks, tree: t });
       seasonal.trees.push(t); t.userData.ph = tr() * 6;
       break;
     }
@@ -1140,7 +1155,7 @@ function buildTown() {
   for (let i = solidFrom; i < obstacles.length; i++) obstacles[i].town = true;
   scene.add(group); town.group = group; town.dirt = dirtPts;
   // greenery changes with the seasons, and snow settles on every roof in winter
-  for (const [hex, fallHex] of [['#7FCB8A', '#E8873A'], ['#6BBF7A', '#D9573B'], ['#A6E3A1', '#F2C14E'], ['#8FD08A', '#B8B06A']]) if (townMats[hex]) seasonTint(townMats[hex], fallHex, hex === '#8FD08A' ? 0.9 : 0.6, hex === '#8FD08A' ? '#CCD7E6' : '#6F9483');
+  for (const [hex, fallHex] of [['#7FCB8A', '#E8873A'], ['#6BBF7A', '#D9573B'], ['#A6E3A1', '#F2C14E'], ['#8FD08A', '#B8B06A']]) if (townMats[hex]) seasonTint(townMats[hex], fallHex, hex === '#8FD08A' ? 1 : 0.6, hex === '#8FD08A' ? '#E3E9EF' : '#6F9483');
   addRoofSnow(group);
 }
 function homeAt(x, y) {
@@ -1176,6 +1191,7 @@ function openHomeCard(u, bud) {
   const mine = !!(bud && bud.data.isMe), who = bud ? nameOf(bud) : null;
   document.getElementById('cardName').textContent = mine ? 'Your home' : who ? `${who}’s home` : 'A home';
   const sub = document.getElementById('cardSub'); sub.textContent = HOME_NAMES[u.kind] || 'A home';
+  if (u.site) sub.textContent = `${HOME_NAMES[u.kind] || 'A home'}, being built (${Math.round(siteProgress(u) * 100)}% done)`;
   const porch = ((bud && bud.data.porch) || []).filter((k) => FINDS[k]);
   if (porch.length) sub.append(` \u00b7 on the porch: ${porch.map((k) => FINDS[k].icon).join(' ')}`);
   cardBody.textContent = '';
@@ -2488,6 +2504,7 @@ function updateBud(bud, dt) {
       bud.lookUntil = T + rand(1, 2.6);
     }
     if (bud.timer <= 0 && !bud.held && bud.agent && agentSpot(bud)) agentAct(bud);   // a bud living its own life acts out what the island says it is doing (lib/agents.js)
+    else if (bud.timer <= 0 && !bud.held && jobStep(bud)) { /* off to work (jobs, below) */ }
     else if (bud.timer <= 0 && !bud.held) {
       if (!(Math.random() < 0.5 && startActivity(bud))) {
         bud.target = freeSpot(1.6, Math.random() < 0.6 ? bud : null, Math.random() < 0.6 ? rand(3, 7) : WALK_R);
@@ -2963,6 +2980,7 @@ function endActivity(bud, rest = rand(1.5, 4)) {
 function updateActivity(bud, dt) {
   const a = bud.act;
   if (!a) { endActivity(bud); return; }
+  if (a.kind === 'job') { jobAct(bud, a, dt); return; }
   if (a.kind === 'agent') {   // acting out what the island says it is doing: a lean, and a little bob in time with the work
     if (a.bounce && T > a.next) { const c = carry(bud); bud.syv -= a.bounce * c.bob; a.next = T + a.every * c.beat * rand(0.85, 1.2); }
     if (T > a.until) endActivity(bud, rand(0.6, 2));
@@ -5370,6 +5388,532 @@ function tapPond(hit) {
   if (near) { say(near, pick(['whoa, they’re fast!', 'shh, you’ll scare them!', 'plip!', 'hehe, look at them go']), 1600); near.syv -= 0.1; }
 }
 
+/* ---------------- jobs: the work that keeps the town going ----------------
+   Most buds have a job, and the jobs come from what the town needs right now: when it snows, shovelers keep the
+   lanes and the square clear (that's why the paths are clear: you can watch them do it, and see the banks they
+   leave); when someone moves in, builders put their house up; woodcutters keep the builders in wood; a fisher
+   and a forager bring food to the cook at the soup pot in the square, who calls everyone over when it's ready.
+   About a quarter of the buds have no job at any one time and just live their day as before (naps, tag,
+   flowers, peeking over the edge). At night the work stops, except for a shoveler or two if it's still snowing.
+   Nothing here is saved or sent anywhere: it's how the island looks while you watch. */
+const JOB_TAGS = { shovel: '❄️ shoveling snow', build: '🔨 building', wood: '🪓 chopping wood', fish: '🎣 fishing', forage: '🫐 picking berries', cook: '🍲 cooking soup' };
+// what a bud would rather do, from its hobby (only a nudge: the town's needs come first)
+const JOB_LIKES = { hopping: ['shovel', 'build'], races: ['shovel', 'wood'], naps: ['cook', 'fish'], flowers: ['forage', 'cook'], explore: ['wood', 'forage'], pebbles: ['build', 'shovel'], clouds: ['fish', 'forage'], stargazing: ['fish', 'cook'] };
+const jobs = { nextPlan: 0, nextTags: 0, sites: [], pot: null, pile: null, logs: 3, food: 2, mealAt: 0, snow: null, workers: 0 };
+const JM = (hex) => townMat(hex, { roughness: 0.75 });
+const jobHash = (id) => seeded('job:' + id)();
+
+/* --- the things they work with --- */
+// Buds have no hands, so a tool floats at its side, cartoon style, and what it carries rides on its head.
+function makeTool(kind) {
+  const g = new THREE.Group(), wood = JM('#A47551'), metal = JM('#9AA4B4');
+  if (kind === 'shovel') {   // the handle hangs down from the pivot: rotation.x < 0 swings the blade out in front
+    g.add(TCYL(0.03, 0.03, 0.95, 6, wood, 0, -0.47, 0), TBOX(0.18, 0.05, 0.05, wood, 0, 0.02, 0), TBOX(0.28, 0.05, 0.34, metal, 0, -0.98, 0.1));
+    const lump = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 6), JM('#F4F7FA')); lump.position.set(0, -0.92, 0.12); lump.scale.y = 0.6; lump.visible = false; g.add(lump); g.userData.lump = lump;
+  } else if (kind === 'hammer' || kind === 'axe') {   // the handle points forward from the pivot; rotation.x < 0 raises it
+    const L = kind === 'axe' ? 0.75 : 0.5;
+    const h = TCYL(0.025, 0.03, L, 6, wood, 0, 0, L / 2); h.rotation.x = Math.PI / 2; g.add(h);
+    g.add(kind === 'axe' ? TBOX(0.05, 0.26, 0.2, metal, 0, -0.06, L - 0.04) : TBOX(0.09, 0.22, 0.1, JM('#6E7584'), 0, 0, L));
+  } else if (kind === 'rod') {
+    const L = 1.7, rod = TCYL(0.014, 0.024, L, 5, JM('#7A5233'), 0, 0, L / 2); rod.rotation.x = Math.PI / 2; g.add(rod);
+    const tip = new THREE.Group(); tip.position.z = L; g.add(tip); g.userData.tip = tip;
+    const line = TCYL(0.006, 0.006, 1, 3, JM('#F4F1EA'), 0, -0.5, 0); tip.add(line); g.userData.line = line;
+    const bob = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6), JM('#E8553F')); bob.position.y = -1; tip.add(bob); g.userData.bob = bob;
+  } else if (kind === 'ladle') {
+    g.add(TCYL(0.02, 0.02, 1.0, 5, wood, 0, -0.5, 0));
+    const bowl = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 6, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), JM('#9AA4B4')); bowl.position.y = -1.0; g.add(bowl);
+  } else if (kind === 'basket') {
+    g.add(TCYL(0.2, 0.15, 0.2, 10, JM('#C9965F'), 0, -0.1, 0));
+    const handle = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.018, 5, 12, Math.PI), JM('#A47551')); g.add(handle);
+  }
+  return g;
+}
+function makeLoad(kind) {
+  const g = new THREE.Group();
+  if (kind === 'log') { const l = TCYL(0.13, 0.13, 0.85, 8, JM('#8A5A3C')); l.rotation.z = Math.PI / 2; g.add(l); for (const s of [-1, 1]) { const e = TCYL(0.1, 0.1, 0.02, 8, JM('#E3C08F'), s * 0.43, 0, 0); e.rotation.z = Math.PI / 2; g.add(e); } }
+  else if (kind === 'plank') g.add(TBOX(1.0, 0.07, 0.22, JM('#C9965F')), TBOX(1.0, 0.07, 0.22, JM('#B98A5E'), 0, 0.075, 0.03));
+  else if (kind === 'fish') { const f = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), JM('#F08A4B')); f.scale.set(0.55, 0.7, 1.4); g.add(f); const t = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.18, 4), JM('#F08A4B')); t.rotation.x = -Math.PI / 2; t.position.z = -0.27; g.add(t); }
+  else if (kind === 'berries') { g.add(TCYL(0.2, 0.15, 0.18, 10, JM('#C9965F'), 0, 0.09, 0)); for (let i = 0; i < 7; i++) { const b = new THREE.Mesh(new THREE.SphereGeometry(0.065, 6, 5), JM(i % 3 ? '#5B6FD8' : '#C8553D')); b.position.set(Math.cos(i * 2.4) * 0.1, 0.2 + (i % 2) * 0.04, Math.sin(i * 2.4) * 0.1); g.add(b); } }
+  return g;
+}
+// each bud's rig: a tool at its side and a load on its head, shown only while it works
+function rigOf(bud) {
+  if (bud.rig) return bud.rig;
+  const g = new THREE.Group(), carry = new THREE.Group();
+  g.position.set(bud.width * 0.5 + 0.14, bud.height * 0.5, bud.width * 0.12);
+  carry.position.y = bud.height + 0.12;
+  bud.hop.add(g, carry);
+  return (bud.rig = { g, carry, tools: {}, tool: null, load: null, loadKind: null });
+}
+function holdTool(bud, kind) {
+  const rig = rigOf(bud);
+  if (rig.tool && rig.tool.userData.kind === kind) return rig.tool;
+  if (rig.tool) rig.tool.visible = false;
+  if (!kind) { rig.tool = null; return null; }
+  const t = rig.tools[kind] || (rig.tools[kind] = makeTool(kind)); t.userData.kind = kind;
+  if (!t.parent) { t.scale.setScalar(kind === 'rod' ? 1 : 1.25); rig.g.add(t); }
+  t.visible = true; t.rotation.set(kind === 'shovel' ? -0.78 : kind === 'ladle' ? -0.8 : kind === 'rod' ? -0.55 : -0.3, 0, 0); t.position.set(0, 0, 0); rig.tool = t;
+  // a shovel is held a little in front, where it digs; everything else at the side
+  rig.g.position.set(bud.width * (kind === 'shovel' ? 0.32 : 0.5) + 0.14, bud.height * 0.5, bud.width * (kind === 'shovel' ? 0.3 : 0.12));
+  return t;
+}
+function carryLoad(bud, kind) {
+  const rig = rigOf(bud);
+  if (rig.loadKind === kind) return;
+  if (rig.load) { rig.carry.remove(rig.load); rig.load = null; }
+  rig.loadKind = kind || null;
+  if (kind) { rig.load = makeLoad(kind); rig.carry.add(rig.load); }
+}
+
+/* --- the snow on the paths --- */
+// Every bit of lane, road and square has a little layer of snow that builds up while it snows, and comes off where
+// a shoveler scoops it, onto a bank beside the path. So a clear path is a path somebody shoveled.
+const pathSnowMat = new THREE.MeshStandardMaterial({ color: toLinear('#EDF1F5'), roughness: 0.95, envMapIntensity: 0.35 });
+function buildPathSnow() {
+  if (jobs.snow || !town.dirt || !TOWN) return;
+  const pts = [], fire = skyBits.fire || { x: 0, z: 0 }, d = town.dirt, solid = obstacles.filter((o) => !o.town || o.r < 1);
+  // lanes, spokes and the road: a soft heap over every blob of worn earth, overlapping into one blanket
+  for (let i = 0; i < d.length; i++) {
+    const [x, z, w] = d[i], j = i + 2 < d.length && Math.hypot(d[i + 2][0] - x, d[i + 2][1] - z) < 1 ? i + 2 : i - 2 >= 0 ? i - 2 : i;
+    let dx = d[j][0] - x, dz = d[j][1] - z; const len = Math.hypot(dx, dz) || 1; dx /= len; dz /= len;
+    pts.push({ x, z, w: w * 1.05, d: 0, nx: -dz, nz: dx, banks: [] });
+  }
+  // the square: rings of it, kept back from the fire (it melts there)
+  const SQ = TOWN.squareR;
+  for (let r = 1.6; r < SQ + 0.2; r += 0.8) { const n = Math.round(Math.PI * 2 * r / 0.8); for (let k = 0; k < n; k++) { const a = k / n * Math.PI * 2 + r, x = Math.cos(a) * r, z = Math.sin(a) * r; if (Math.hypot(x - fire.x, z - fire.z) > 1.5 && !solid.some((o) => Math.hypot(o.x - x, o.z - z) < o.r)) pts.push({ x, z, w: 1.15, d: 0, sq: true, banks: [] }); } }
+  // banks either side of the lanes, wherever that isn't on another bit of path
+  const cell = new Map(), key = (x, z) => Math.floor(x / 1.2) + ',' + Math.floor(z / 1.2);
+  for (const p of pts) { const k = key(p.x, p.z); (cell.get(k) || cell.set(k, []).get(k)).push(p); }
+  const onPath = (x, z, pad) => { const cx = Math.floor(x / 1.2), cz = Math.floor(z / 1.2); for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const p of cell.get(cx + i + ',' + (cz + j)) || []) if (Math.hypot(p.x - x, p.z - z) < p.w * 0.55 + pad) return true; return false; };
+  const banks = [];
+  pts.forEach((p, i) => {
+    if (p.sq || i % 3) return;
+    for (const s of [-1, 1]) {
+      const off = p.w * 0.62 + 0.22, x = p.x + p.nx * off * s, z = p.z + p.nz * off * s;
+      if (Math.hypot(x, z) > WALK_R + 1 || onPath(x, z, 0.12) || Math.hypot(x, z) < SQ + 0.6 || solid.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + 0.1)) continue;
+      p.banks.push(banks.length); banks.push({ x, z, v: 0, ry: Math.atan2(p.nx, p.nz) });
+    }
+  });
+  // the square's bank: round its edge, where the shovelers push it
+  for (let k = 0, n = Math.round(SQ * 5); k < n; k++) { const a = k / n * Math.PI * 2, x = Math.cos(a) * (SQ + 0.75), z = Math.sin(a) * (SQ + 0.75); if (!onPath(x, z, 0.15) && !solid.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + 0.1)) banks.push({ x, z, v: 0, ry: a, sqb: true }); }
+  const mound = new THREE.InstancedMesh(new THREE.SphereGeometry(0.6, 14, 5), pathSnowMat, pts.length);
+  const bankMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(0.34, 9, 6), pathSnowMat, Math.max(1, banks.length));
+  mound.frustumCulled = bankMesh.frustumCulled = false;
+  const g = new THREE.Group(); g.add(mound, bankMesh); g.visible = false; town.group.add(g);
+  jobs.snow = { pts, banks, mound, bankMesh, g, dirty: true, at: 0, left: 0, ready: false };
+}
+// how it is when you arrive: if it's snowing now, the middle of town has been dug out and the far lanes haven't
+// yet; if it has stopped, nearly everything is clear, with a lane or two still to do
+function settlePathSnow() {
+  const S = jobs.snow, snowing = (wx.goal || wx).snow > 0.3, sqSnow = [];
+  for (const p of S.pts) {
+    const r = Math.hypot(p.x, p.z) / WALK_R, hh = seeded('lane:' + Math.round(p.x / 5) + ',' + Math.round(p.z / 5))();
+    p.d = snowing ? clamp(0.1 + r * 1.1 + (hh - 0.5) * 0.6, 0, 1) : r > 0.45 && hh > 0.62 ? 0.85 : 0;
+    if (p.sq) p.d = snowing ? clamp(p.d * 0.7, 0, 1) : 0;
+    for (const bi of p.banks) S.banks[bi].v = p.d < 0.5 ? 0.55 + hh * 0.45 : 0;
+    if (p.sq) sqSnow.push(p.d);
+  }
+  const sqBank = sqSnow.length ? 1 - sqSnow.reduce((a, b) => a + b, 0) / sqSnow.length : 0;
+  for (const b of S.banks) if (b.sqb) b.v = sqBank * 0.9;
+  S.ready = true; S.dirty = true;
+}
+const snowM4 = new THREE.Matrix4(), snowQ = new THREE.Quaternion(), snowV = new THREE.Vector3(), snowSc = new THREE.Vector3(), Y_UP = new THREE.Vector3(0, 1, 0);
+function drawPathSnow() {
+  const S = jobs.snow;
+  S.pts.forEach((p, i) => {
+    const d = p.d < 0.04 ? 0 : p.d;
+    snowM4.compose(snowV.set(p.x, 0.01, p.z), snowQ.identity(), snowSc.set(d ? p.w * (0.95 + d * 0.25) : 0.0001, d * 0.17 + 0.0001, d ? p.w * (0.95 + d * 0.25) : 0.0001));
+    S.mound.setMatrixAt(i, snowM4);
+  });
+  S.banks.forEach((b, i) => {
+    snowQ.setFromAxisAngle(Y_UP, b.ry);
+    snowM4.compose(snowV.set(b.x, 0, b.z), snowQ, snowSc.set(b.v ? 1.0 : 0.0001, b.v * 0.62 + 0.0001, b.v ? 1.35 : 0.0001));
+    S.bankMesh.setMatrixAt(i, snowM4);
+  });
+  S.mound.instanceMatrix.needsUpdate = true; S.bankMesh.instanceMatrix.needsUpdate = true; S.dirty = false;
+}
+function pathSnowTick(dt) {
+  if (!jobs.snow) { if (wx.cover > 0.3 && town.group) buildPathSnow(); if (!jobs.snow) return; }
+  const S = jobs.snow, on = wx.cover > 0.3;
+  S.g.visible = on;
+  if (!on) return;
+  if (!S.ready) settlePathSnow();
+  if (wx.snow > 0.05) {   // it builds up again behind them (a full fall covers a cleared lane in about two and a half minutes)
+    const k = dt * wx.snow / 150;
+    for (const p of S.pts) if (p.d < 1) p.d = Math.min(1, p.d + k * (p.sq ? 0.8 : 1));
+    S.at += dt; if (S.at > 0.5) { S.at = 0; S.dirty = true; }
+  }
+  if (S.dirty) drawPathSnow();
+}
+// clear the snow round a spot (a shovel's scoop), and pile it on the banks beside; how much came off
+function scoopSnow(x, z, r = 0.95) {
+  const S = jobs.snow; let got = 0;
+  for (const p of S.pts) {
+    if (p.d < 0.04 || Math.hypot(p.x - x, p.z - z) > r) continue;
+    got += p.d;
+    for (const bi of p.banks) S.banks[bi].v = Math.min(1, S.banks[bi].v + p.d * 0.45);
+    if (p.sq) for (const b of S.banks) if (b.sqb && Math.hypot(b.x - p.x, b.z - p.z) < 3) b.v = Math.min(1, b.v + p.d * 0.15);
+    p.d = 0;
+  }
+  if (got) S.dirty = true;
+  return got;
+}
+function snowLeft() { return jobs.snow && jobs.snow.ready && wx.cover > 0.3 ? jobs.snow.pts.reduce((n, p) => n + (p.d > 0.35 ? 1 : 0), 0) : 0; }
+// the next bit of path to dig out: close by, nearer the middle of town first, deeper first, and not where
+// another shoveler already is
+function snowTarget(bud, from, within = Infinity) {
+  const others = buds.filter((o) => o !== bud && o.job === 'shovel' && o.jw && o.jw.claim).map((o) => o.jw.claim);
+  let best = null, bs = Infinity;
+  for (const p of jobs.snow.pts) {
+    if (p.d < 0.35) continue;
+    const dd = Math.hypot(p.x - from.x, p.z - from.z); if (dd > within || Math.hypot(p.x, p.z) > WALK_R) continue;
+    if (others.some((c) => Math.hypot(c.x - p.x, c.z - p.z) < 3.2)) continue;
+    const sc = dd + Math.hypot(p.x, p.z) * 0.3 - p.d * 1.2;
+    if (sc < bs) { bs = sc; best = p; }
+  }
+  return best;
+}
+// a little toss of snow off the end of a shovel, onto the bank
+function tossSnow(x, z, nx, nz) {
+  for (let i = 0; i < 4; i++) {
+    const m = new THREE.Mesh(new THREE.SphereGeometry(rand(0.07, 0.14), 6, 5), puffMat.clone()); m.material.color.copy(pathSnowMat.color);
+    m.position.set(x, 0.35, z); scene.add(m);
+    puffs.push({ m, vx: nx * rand(1.4, 2.4) + rand(-0.4, 0.4), vz: nz * rand(1.4, 2.4) + rand(-0.4, 0.4), vy: rand(1.2, 2.2), life: 0.2 });
+  }
+}
+
+/* --- the places they work --- */
+function setUpWorkplaces() {
+  if (jobs.pot || !TOWN || !town.group) return;
+  const fire = skyBits.fire || { x: 0, z: 0 }, SQ = TOWN.squareR;
+  // the soup pot, on the square a little way from the fire, and the basket the food goes in
+  let spot = null;
+  for (const a of [-2.2, -1.2, 2.6, 0.9, -0.3, 1.8]) { const p = { x: fire.x + Math.cos(a) * SQ * 0.62, z: fire.z + Math.sin(a) * SQ * 0.62 }; if (obstacles.every((o) => Math.hypot(o.x - p.x, o.z - p.z) > o.r + 1.2)) { spot = p; break; } }
+  spot = spot || { x: fire.x - SQ * 0.5, z: fire.z - SQ * 0.3 };
+  const g = new THREE.Group(), iron = JM('#4A4752');
+  const pot = new THREE.Mesh(new THREE.SphereGeometry(0.5, 14, 10, 0, Math.PI * 2, Math.PI * 0.35, Math.PI * 0.65), iron); pot.position.y = 0.5; g.add(pot);
+  const soup = new THREE.Mesh(new THREE.CircleGeometry(0.4, 14), JM('#E8A04A')); soup.rotation.x = -Math.PI / 2; soup.position.y = 0.72; g.add(soup);
+  for (let i = 0; i < 3; i++) { const a = i / 3 * Math.PI * 2; g.add(TBOX(0.07, 0.32, 0.07, iron, Math.cos(a) * 0.34, 0.16, Math.sin(a) * 0.34)); }
+  for (let i = 0; i < 5; i++) { const a = i / 5 * Math.PI * 2; const s = new THREE.Mesh(new THREE.DodecahedronGeometry(0.12, 0), JM('#9A8F86')); s.position.set(Math.cos(a) * 0.55, 0.06, Math.sin(a) * 0.55); g.add(s); }
+  const basket = new THREE.Group(); basket.add(TCYL(0.28, 0.22, 0.26, 12, JM('#C9965F'), 0, 0.13, 0)); basket.position.set(0.85, 0, 0.35); g.add(basket);
+  const food = new THREE.Group(); food.position.set(0.85, 0.27, 0.35); g.add(food);
+  g.position.set(spot.x, 0, spot.z); town.group.add(g); obstacles.push({ x: spot.x, z: spot.z, r: 0.7, town: true });
+  jobs.pot = { x: spot.x, z: spot.z, g, soup, food, steamAt: 0 };
+  // the woodpile and the sawhorse on the works plot, west of the square, where the logs go when nothing's being built
+  const W = TOWN.sites.reserved[0], px = W.x * 0.86 + 0.6, pz = W.z - 1.2, pile = new THREE.Group();
+  pile.position.set(px, 0, pz); pile.rotation.y = 0.3; town.group.add(pile); obstacles.push({ x: px, z: pz, r: 0.85, town: true });
+  const horse = new THREE.Group(); for (const s of [-1, 1]) for (const t of [-1, 1]) { const leg = TBOX(0.06, 0.6, 0.06, JM('#8A5A3C'), s * 0.35, 0.28, t * 0.14); leg.rotation.z = s * 0.12; horse.add(leg); }
+  horse.add(TBOX(0.85, 0.07, 0.08, JM('#8A5A3C'), 0, 0.58, 0)); horse.position.set(-1.3, 0, 0.6); pile.add(horse);
+  jobs.pile = { x: px, z: pz, g: pile, shown: -1 };
+  drawFood(); drawPile();
+}
+function drawFood() {
+  const f = jobs.pot.food; while (f.children.length) f.remove(f.children[0]);
+  for (let i = 0; i < Math.min(8, jobs.food); i++) { const m = new THREE.Mesh(new THREE.SphereGeometry(0.08, 6, 5), JM(i % 2 ? '#F08A4B' : '#5B6FD8')); m.position.set(Math.cos(i * 2.4) * 0.13, (i > 3 ? 0.05 : 0), Math.sin(i * 2.4) * 0.13); f.add(m); }
+}
+function drawPile() {
+  const P = jobs.pile, n = Math.min(10, jobs.logs); if (P.shown === n) return; P.shown = n;
+  for (const c of [...P.g.children]) if (c.userData.log) P.g.remove(c);
+  let k = 0;
+  for (let row = 0; k < n; row++) for (let i = 0; i < 4 - row && k < n; i++, k++) { const l = TCYL(0.13, 0.13, 0.9, 8, JM('#8A5A3C'), (i - (3 - row) / 2) * 0.27, 0.13 + row * 0.23, 0); l.rotation.x = Math.PI / 2; l.userData.log = true; P.g.add(l); }
+}
+// homes going up right now (their bud moved in less than a few days ago)
+function findSites() {
+  jobs.sites = [];
+  for (const u of town.homes.values()) {
+    if (!u.site) continue;
+    const h = TOWN.homes.find((x) => x.id === u.id); if (!h) continue;
+    const c = Math.cos(h.rot), s = Math.sin(h.rot), w = (lx, lz) => ({ x: h.x + lx * c + lz * s, z: h.z - lx * s + lz * c });
+    // where a builder can stand to work on it: either side, and the front corners
+    const spots = [w(1.85, 0.1), w(-1.85, 0.1), w(1.25, 1.95), w(-1.25, 1.95), w(0.6, -1.85), w(-0.6, -1.85)].filter((p) => Math.hypot(p.x, p.z) < WALK_R && obstacles.every((o) => (o.x === h.x && o.z === h.z) || Math.hypot(o.x - p.x, o.z - p.z) > o.r + 0.35));
+    const pile = w(-u.side * 1.05, 2.15);
+    const bud = buds.find((b) => b.data.id === u.id);
+    jobs.sites.push({ u, h, spots, pile, centre: { x: h.x, z: h.z }, name: bud ? nameOf(bud) : null });
+  }
+}
+function siteProgress(u) { return Math.min(0.97, u.site.base + u.site.extra); }
+function buildingSite(u, h, age) {
+  const g = u.group, box = new THREE.Box3().setFromObject(g), H = box.max.y;
+  const plane = new THREE.Plane(new THREE.Vector3(0, -1, 0), H * 0.1);
+  const cut = (m) => { if (m.userData.cut) return m; m.clippingPlanes = [plane]; m.side = THREE.DoubleSide; m.userData.cut = true; return m; };
+  g.traverse((o) => { if (!o.isMesh) return; o.userData.roof = false; o.material = o.material === u.wall || o.material === u.roof ? cut(o.material) : cut(o.material.clone()); });
+  // the slab it stands on, and a scaffold round it
+  const stone = townMat('#B9B2A6'), pole = townMat('#B98A5E'), top = H + 0.25;
+  const x0 = Math.max(-1.42, box.min.x - 0.12), x1 = Math.min(1.42, box.max.x + 0.12), z0 = Math.max(-1.28, box.min.z - 0.12), z1 = Math.min(1.45, box.max.z + 0.12);
+  const sc = new THREE.Group();
+  sc.add(TBOX(x1 - x0 - 0.15, 0.1, z1 - z0 - 0.15, stone, (x0 + x1) / 2, 0.05, (z0 + z1) / 2));
+  for (const x of [x0, x1]) for (const z of [z0, z1]) sc.add(TBOX(0.07, top, 0.07, pole, x, top / 2, z));
+  for (const y of [0.95, Math.min(top - 0.05, 1.9)]) { sc.add(TBOX(x1 - x0, 0.05, 0.06, pole, (x0 + x1) / 2, y, z0)); for (const x of [x0, x1]) sc.add(TBOX(0.06, 0.05, z1 - z0, pole, x, y, (z0 + z1) / 2)); }
+  sc.add(TBOX(x1 - x0, 0.05, 0.06, pole, (x0 + x1) / 2, Math.min(top - 0.05, 1.9), z1));
+  g.add(sc);
+  u.site = { H, plane, base: clamp(age / NEW_HOME_MS, 0.06, 0.95), extra: 0, scaffold: sc, pile: null };
+}
+function siteTick() {
+  for (const s of jobs.sites) { const u = s.u; u.site.plane.constant = u.site.H * u.scale * siteProgress(u) + 0.01; }
+}
+
+/* --- who does what --- */
+// Every so often, work out what the town needs and give out the jobs: a bud keeps its job while it's still
+// needed, and the rest are handed out to those who'd like them, then to whoever's free.
+function planJobs() {
+  const pool = buds.filter((b) => b.placed && !b.gameHidden && !b.data.away), n = pool.length;
+  const night = NIGHT > 0.5, storm = wx.storm > 0.4 || wx.rain > 0.85, left = snowLeft();   // (in a downpour everyone takes cover)
+  const need = [];
+  if (left > 4 || (wx.cover > 0.3 && wx.snow > 0.3 && jobs.snow)) need.push(['shovel', clamp(Math.ceil(left / 60) + (wx.snow > 0.3 ? 1 : 0), 1, night ? 2 : 4)]);
+  // first one of everything (a builder for each house going up), then second hands where the work is heaviest
+  if (!night && !storm) need.push(['build', Math.max(1, Math.min(2, jobs.sites.length))], ['cook', 1], ['fish', 1], ['wood', 1], ['forage', 1]);
+  if (!night && !storm && jobs.sites.length) need.push(['build', Math.min(2, jobs.sites.length)], ['wood', 1]);
+  // about a quarter of the island is off doing its own thing at any time; the rest work
+  const workers = n <= 2 ? n : n - Math.max(1, Math.round(n * 0.27));
+  let total = need.reduce((a, [, k]) => a + k, 0);
+  for (let i = 0; total < workers && !night && !storm && i < 12; i++) { need.push([['wood', 'forage', 'fish', 'build'][i % 4], 1]); total++; }
+  const slots = []; for (const [j, k] of need) for (let i = 0; i < k; i++) slots.push(j);
+  slots.length = Math.min(slots.length, workers);
+  const want = {}; for (const j of slots) want[j] = (want[j] || 0) + 1;
+  const order = [...pool].sort((a, b) => jobHash(a.data.id) - jobHash(b.data.id));
+  const got = new Map();
+  for (const b of order) if (b.job && want[b.job]) { want[b.job]--; got.set(b, b.job); }                    // keep it
+  for (const [j] of need) {                                                                              // those who'd like it
+    for (const b of order) { if (!want[j]) break; if (!got.has(b) && (JOB_LIKES[b.data.hobby] || []).includes(j)) { want[j]--; got.set(b, j); } }
+  }
+  for (const [j] of need) for (const b of order) { if (!want[j]) break; if (!got.has(b)) { want[j]--; got.set(b, j); } }   // anyone free
+  for (const b of pool) {
+    const j = got.get(b) || null;
+    if (j !== b.job) { b.job = j; b.jw = { n: 0 }; }
+  }
+  jobs.workers = got.size;
+}
+
+// what a working bud does next, when it's done with the last thing. false: nothing (it does as it likes)
+function jobStep(bud) {
+  if (!bud.job || bud.indoors || bud.held || (ferry.stage && ferry.bud === bud) || !TOWN || !jobs.pot) return false;
+  bud.jw = bud.jw || { n: 0 };
+  bud.greetCooldown = Math.max(bud.greetCooldown, rand(10, 25));   // (busy: it says hi to fewer buds on the way)
+  return JOB_STEPS[bud.job](bud, bud.jw) !== false;
+}
+const near1 = (p, r = 0.9) => { const f = freeSpot(1.1, p, r); return f.x === 0 && f.z === 0 ? p : f; };   // (freeSpot gives the middle when there's no room)
+const faceTo = (bud, p) => { bud.heading = Math.atan2(p.x - bud.x, p.z - bud.z); };
+function work(bud, o) { setAct(bud, { kind: 'job', job: bud.job, next: T + 0.3, phase: 0, moving: false, ...o }); }
+const JOB_STEPS = {
+  shovel(bud, w) {
+    if (!jobs.snow || !jobs.snow.ready || wx.cover < 0.3) return false;
+    const p = snowTarget(bud, bud); if (!p) { w.claim = null; return false; }
+    w.claim = { x: p.x, z: p.z }; holdTool(bud, 'shovel'); carryLoad(bud, null);
+    goThenDo(bud, { x: p.x - (p.nx || 0) * 0.1, z: p.z }, () => { work(bud, { until: T + rand(18, 30), tilt: 0.14, goal: p }); if (Math.random() < 0.3) say(bud, pick(['keeping the paths clear!', 'scoop… and toss', 'brr, my shovel’s cold', 'so everyone can get home', 'one more lane']), 1700); });
+  },
+  build(bud, w) {
+    const site = jobs.sites.length ? jobs.sites.reduce((a, s) => (buds.filter((b) => b.jw && b.jw.site === s).length < buds.filter((b) => b.jw && b.jw.site === a).length ? s : a), w.site && jobs.sites.includes(w.site) ? w.site : jobs.sites[0]) : null;
+    w.site = site; w.n++;
+    if (site && site.spots.length) {
+      const spot = site.spots[Math.floor(jobHash(bud.data.id + w.n) * site.spots.length)];
+      if (w.n % 3 === 1) {   // fetch a plank from the pile first
+        holdTool(bud, null);
+        goThenDo(bud, near1(site.pile, 0.6), () => work(bud, { until: T + 1.4, tilt: 0.35, then: 'plank', to: spot, face: site.centre }));
+        return;
+      }
+      holdTool(bud, 'hammer'); carryLoad(bud, null);
+      goThenDo(bud, spot, () => { faceTo(bud, site.centre); work(bud, { until: T + rand(9, 14), tilt: 0.12, site, face: site.centre }); if (Math.random() < 0.35) say(bud, pick(site.name ? [`${site.name}’s house is coming along!`, 'this wall goes here…', 'hammer, hammer!', `almost ready for you, ${site.name}!`] : ['hammer, hammer!', 'this wall goes here…']), 1900); });
+      return;
+    }
+    // nothing being built: saw planks at the works, or fix up somebody's home
+    if (w.n % 2 && jobs.pile) {
+      holdTool(bud, 'hammer'); carryLoad(bud, null);
+      const p = { x: jobs.pile.x - 1.3, z: jobs.pile.z + 1.4 };
+      goThenDo(bud, near1(p, 0.5), () => { faceTo(bud, jobs.pile); work(bud, { until: T + rand(8, 12), tilt: 0.12, face: jobs.pile, saw: true }); });
+      return;
+    }
+    const homes = TOWN.homes.filter((h) => !h.gone && town.homes.get(h.id) && !town.homes.get(h.id).site);
+    if (!homes.length) return false;
+    const h = homes[Math.floor(Math.random() * homes.length)], side = Math.random() < 0.5 ? 1 : -1, c = Math.cos(h.rot), s = Math.sin(h.rot);
+    const p = { x: h.x + side * 1.8 * c + 0.3 * s, z: h.z - side * 1.8 * s + 0.3 * c };
+    if (Math.hypot(p.x, p.z) > WALK_R) return false;
+    holdTool(bud, 'hammer'); carryLoad(bud, null);
+    w.fixing = h.id;
+    goThenDo(bud, near1(p, 0.4), () => { faceTo(bud, h); work(bud, { until: T + rand(8, 12), tilt: 0.12, face: { x: h.x, z: h.z }, fix: h.id }); });
+  },
+  wood(bud, w) {
+    const trees = obstacles.filter((o) => o.tree && !o.picks && Math.hypot(o.x, o.z) - o.r - 0.5 < WALK_R - 0.2 && !buds.some((b) => b !== bud && b.jw && b.jw.tree === o));
+    if (!trees.length) return false;
+    trees.sort((a, b) => Math.hypot(a.x - bud.x, a.z - bud.z) - Math.hypot(b.x - bud.x, b.z - bud.z));
+    const t = trees[Math.floor(Math.random() * Math.min(5, trees.length))], a = Math.atan2(-t.z, -t.x);
+    let spot = { x: t.x + Math.cos(a) * (t.r + 0.55), z: t.z + Math.sin(a) * (t.r + 0.55) };
+    if (Math.hypot(spot.x, spot.z) > WALK_R) { const k = WALK_R / Math.hypot(spot.x, spot.z); spot = { x: spot.x * k, z: spot.z * k }; }
+    w.tree = t; holdTool(bud, 'axe'); carryLoad(bud, null);
+    goThenDo(bud, spot, () => { faceTo(bud, t); work(bud, { until: T + rand(7, 11), tilt: 0.1, face: t, chop: t, then: 'log' }); });
+  },
+  fish(bud, w) {
+    if (!pond.group || !pond.group.visible) return false;
+    const a = (w.a ?? (w.a = Math.atan2(-pond.z, -pond.x) + rand(-0.9, 0.9))) + rand(-0.15, 0.15), r = pond.edge(a) + 0.8;
+    const spot = { x: pond.x + Math.cos(a) * r, z: pond.z + Math.sin(a) * r };
+    holdTool(bud, 'rod'); carryLoad(bud, null);
+    goThenDo(bud, spot, () => { faceTo(bud, pond); work(bud, { until: T + rand(14, 24), tilt: 0.05, face: pond, bite: T + rand(5, 12), then: 'fish' }); if (pond.frozen) iceHole(bud); if (Math.random() < 0.3) say(bud, pick(pond.frozen ? ['ice fishing!', 'they’re down there somewhere', 'shh…'] : ['shh, they’re biting', 'come on, little fish…', 'a nice one for the soup']), 1800); });
+  },
+  forage(bud, w) {
+    const bushes = obstacles.filter((o) => o.picks && Math.hypot(o.x, o.z) < WALK_R - 0.5 && !buds.some((b) => b !== bud && b.jw && b.jw.bush === o));
+    let spot, face;
+    if (bushes.length) {
+      bushes.sort((a, b) => Math.hypot(a.x - bud.x, a.z - bud.z) - Math.hypot(b.x - bud.x, b.z - bud.z));
+      const o = bushes[Math.floor(Math.random() * Math.min(4, bushes.length))], a = Math.random() * Math.PI * 2;
+      w.bush = o; spot = { x: o.x + Math.cos(a) * (o.r + 0.6), z: o.z + Math.sin(a) * (o.r + 0.6) }; face = o;
+    } else { const s = TOWN.sites.well; spot = near1({ x: s.x + 1.8, z: s.z + 1.4 }, 1); face = s; }
+    holdTool(bud, 'basket'); carryLoad(bud, null);
+    goThenDo(bud, spot, () => { faceTo(bud, face); work(bud, { until: T + rand(7, 11), tilt: 0.32, face, pickAt: T + 0.6, then: 'berries' }); });
+  },
+  cook(bud, w) {
+    const P = jobs.pot, fire = skyBits.fire || { x: 0, z: 0 }, a = Math.atan2(P.z - fire.z, P.x - fire.x) + rand(-0.5, 0.5);
+    holdTool(bud, 'ladle'); carryLoad(bud, null);
+    goThenDo(bud, { x: P.x + Math.cos(a) * 1.25, z: P.z + Math.sin(a) * 1.25 }, () => { faceTo(bud, P); work(bud, { until: T + rand(16, 26), tilt: 0.12, face: P, turn: -0.75, stir: true }); });
+  },
+};
+// a hole in the ice, in front of a bud fishing on the frozen pond
+function iceHole(bud) {
+  if (!bud.rig) return;
+  let h = bud.rig.hole;
+  if (!h) { h = bud.rig.hole = new THREE.Mesh(new THREE.CircleGeometry(0.22, 14), JM('#2F5D6A')); h.rotation.x = -Math.PI / 2; scene.add(h); }
+  h.visible = false; h.userData.wait = true;   // (it goes under the end of the line, once that's in place)
+}
+// a load to take somewhere: logs to the woodpile (or a house going up), food to the pot
+function deliver(bud, kind) {
+  carryLoad(bud, kind); holdTool(bud, null);
+  const site = kind === 'log' && jobs.sites.length ? jobs.sites[0] : null;
+  const to = kind === 'log' ? (site ? site.pile : { x: jobs.pile.x + 1.1, z: jobs.pile.z + 0.9 }) : { x: jobs.pot.x + 1.0, z: jobs.pot.z + 1.0 };
+  goThenDo(bud, near1(to, 0.5), () => {
+    carryLoad(bud, null); bud.syv -= 0.08; S.play('pop', { gain: 0.3 * near(bud), rate: 0.8 });
+    if (kind === 'log') { jobs.logs++; if (!site) drawPile(); else site.u.site.extra = Math.min(0.5, site.u.site.extra + 0.004); }
+    else { jobs.food++; drawFood(); const cook = buds.find((b) => b.job === 'cook' && b.state === 'act' && b.act && b.act.job === 'cook'); if (cook && Math.random() < 0.6) setTimeout(() => say(cook, pick(['thank you!', 'ooh, that’ll go in the soup', 'perfect!']), 1500), 500); }
+    bud.state = 'idle'; bud.timer = rand(0.4, 1.2);
+  });
+}
+// the work itself, frame by frame: a tool swinging in time, and what comes of it
+function jobAct(bud, a, dt) {
+  const t = bud.rig && bud.rig.tool;
+  if (a.face) bud.heading += angleTo(bud.heading, Math.atan2(a.face.x - bud.x, a.face.z - bud.z) + (a.turn || 0)) * Math.min(1, dt * 6);
+  if (a.job === 'shovel' && a.goal) {
+    // dig in, lift, toss to the side; between scoops, shuffle on to the next bit
+    a.phase += dt / 1.15;
+    const ph = a.phase % 1, fx = Math.sin(bud.heading), fz = Math.cos(bud.heading);
+    // (the blade rests on the ground at -0.78; lifting swings it up to about waist height, then a twist tips it off)
+    if (t) { t.rotation.x = ph < 0.45 ? -0.78 + Math.sin(ph / 0.45 * Math.PI) * 0.05 : ph < 0.8 ? -0.78 - smooth01((ph - 0.45) / 0.35) * 0.62 : -1.4 + smooth01((ph - 0.8) / 0.2) * 0.62; t.rotation.y = ph > 0.68 && ph < 0.95 ? -0.7 * Math.sin((ph - 0.68) / 0.27 * Math.PI) * (a.toss || 1) : 0; if (t.userData.lump) t.userData.lump.visible = ph > 0.45 && ph < 0.84 && a.got > 0; }
+    if (ph < 0.45) {
+      const g = a.goal, dx = g.x - bud.x, dz = g.z - bud.z, d = Math.hypot(dx, dz);
+      a.moving = d > 0.5;
+      if (a.moving) { moveSmoothly(bud, dx / d * 0.55 * bud.speed, dz / d * 0.55 * bud.speed, dt, 4); bud.hopPhase += dt * 6; }
+      else { bud.vx = bud.vz = 0; a.face = { x: g.x, z: g.z }; }
+    } else { a.moving = false; bud.vx = bud.vz = 0; }
+    if (ph >= 0.45 && !a.scooped) { a.scooped = true; a.got = scoopSnow(bud.x + fx * 0.75, bud.z + fz * 0.75); }
+    if (ph >= 0.82 && !a.tossed) {
+      a.tossed = true;
+      if (a.got > 0) { const side = (a.toss = -(a.toss || 1)); tossSnow(bud.x + fx * 0.6, bud.z + fz * 0.6, fz * side, -fx * side); S.play('crunch', { gain: 0.22 * near(bud), rate: rand(0.8, 1.1) }); }
+      const next = snowTarget(bud, bud, 2.6);
+      if (next) { a.goal = next; bud.jw.claim = { x: next.x, z: next.z }; } else a.until = T;   // this stretch is done: on to the next
+    }
+    if (ph < 0.1) { a.scooped = false; a.tossed = false; }
+    if (T > a.until && ph > 0.85) { if (t && t.userData.lump) t.userData.lump.visible = false; endActivity(bud, rand(0.2, 0.8)); }
+    return;
+  }
+  if (a.job === 'build' || a.job === 'wood') {
+    if (a.then === 'plank') {   // picking up a plank
+      if (T > a.until) { carryLoad(bud, 'plank'); bud.syv -= 0.08; const to = a.to; endActivity(bud, 0.1); holdTool(bud, null); goThenDo(bud, to, () => { carryLoad(bud, null); bud.state = 'idle'; bud.timer = 0.2; bud.jw.n++; }); }
+      return;
+    }
+    // up, and down: whack
+    const beat = a.job === 'wood' ? 0.85 : a.saw ? 0.5 : 0.55;
+    a.phase += dt / beat;
+    const ph = a.phase % 1;
+    if (t) t.rotation.x = a.saw ? -0.2 + Math.sin(ph * Math.PI * 2) * 0.15 : ph < 0.7 ? -0.2 - ph / 0.7 * 1.1 : -1.3 + (ph - 0.7) / 0.3 * 1.75;
+    if (a.saw && t) t.position.z = Math.sin(ph * Math.PI * 2) * 0.15;
+    if (ph < a.lastPh) {   // a hit
+      bud.syv -= 0.05;
+      if (a.job === 'wood') {
+        S.play('thump', { gain: 0.3 * near(bud), rate: 1.4 });
+        const tr = a.chop && a.chop.tree; if (tr) { tr.userData.shake = 1; puffAt(a.chop.x + rand(-0.4, 0.4), 1.4, a.chop.z + rand(-0.4, 0.4), wx.cover > 0.3 ? '#F4F7FA' : '#7FCB8A', 3); }
+      } else {
+        S.play('tick', { gain: 0.22 * near(bud), rate: a.saw ? 0.5 : 0.7 });
+        if (a.site) a.site.u.site.extra = Math.min(0.5, a.site.u.site.extra + 0.0015);
+        if (Math.random() < 0.25) puffAt(bud.x + Math.sin(bud.heading) * 0.8, 0.5, bud.z + Math.cos(bud.heading) * 0.8, '#E3C08F', 2);
+      }
+    }
+    a.lastPh = ph;
+    if (T > a.until) {
+      if (t) t.position.z = 0;
+      if (a.then === 'log') { endActivity(bud, 0.1); if (Math.random() < 0.3) say(bud, pick(['timber!', 'that’s a good log', 'for the woodpile!']), 1500); deliver(bud, 'log'); return; }
+      endActivity(bud, rand(0.3, 1));
+    }
+    return;
+  }
+  if (a.job === 'fish') {
+    if (t) {
+      t.rotation.x = -0.55 + Math.sin(T * 1.3) * 0.03 + (a.jerk > T ? -0.35 : 0);
+      const tip = t.userData.tip, hole = bud.rig.hole;
+      if (hole && hole.userData.wait && T > a.next + 0.2) { tip.getWorldPosition(snowV); hole.position.set(snowV.x, 0.075, snowV.z); hole.visible = true; hole.userData.wait = false; }
+      if (tip) { tip.rotation.x = -t.rotation.x; const L = Math.max(0.3, 0.7 + 1.7 * Math.sin(-t.rotation.x) + 0.3); t.userData.line.scale.y = L; t.userData.line.position.y = -L / 2; t.userData.bob.position.y = -L + (a.jerk > T ? 0.25 : Math.sin(T * 3) * 0.03); }
+    }
+    if (T > a.bite && !a.caught) {
+      a.caught = true; a.jerk = T + 0.5; bud.syv -= 0.12; bud.happyUntil = T + 1.5;
+      S.play('splash', { gain: 0.3 * near(bud), rate: 1.5 });
+      say(bud, pick(['got one!', 'a big one!', 'fish for the soup!']), 1500);
+      setTimeout(() => carryLoad(bud, 'fish'), 450);
+      a.until = Math.min(a.until, T + 1.6);
+    }
+    if (T > a.until) { if (bud.rig && bud.rig.hole) bud.rig.hole.visible = false; endActivity(bud, 0.1); if (a.caught) deliver(bud, 'fish'); }
+    return;
+  }
+  if (a.job === 'forage') {
+    if (T > a.pickAt) { a.pickAt = T + rand(0.5, 0.9); bud.syv -= 0.05; if (t) t.rotation.z = rand(-0.2, 0.2); }
+    if (T > a.until) { endActivity(bud, 0.1); if (Math.random() < 0.3) say(bud, pick(['a full basket!', 'berries for the soup', 'mmm, these look good']), 1500); deliver(bud, 'berries'); }
+    return;
+  }
+  if (a.job === 'cook') {
+    if (t) { t.rotation.y = Math.sin(T * 2.6) * 0.35; t.rotation.x = -1.3 + Math.cos(T * 2.6) * 0.08; }
+    if (T > a.next) { a.next = T + rand(0.6, 1.1); puffAt(jobs.pot.x + rand(-0.15, 0.15), 0.95, jobs.pot.z + rand(-0.15, 0.15), '#FFFFFF', 1, 0.6); }
+    if (T > jobs.mealAt && jobs.food >= 2) { jobs.mealAt = T + rand(50, 80); serveSoup(bud); }
+    if (T > a.until) endActivity(bud, rand(0.3, 1));
+  }
+}
+// soup's on: a few buds who aren't working come over for a bowl
+function serveSoup(cook) {
+  say(cook, pick(['soup’s ready!', 'come and get it!', 'hot soup, everyone!']), 2200); S.play('ding', { gain: 0.35 * near(cook) });
+  jobs.food = Math.max(0, jobs.food - 2); drawFood();
+  const P = jobs.pot, free = buds.filter((b) => !b.job && b.placed && !b.gameHidden && !busy(b) && !b.data.isMe).sort((a, b) => Math.hypot(a.x - P.x, a.z - P.z) - Math.hypot(b.x - P.x, b.z - P.z)).slice(0, 3);
+  free.forEach((b, i) => {
+    const a = Math.atan2(cook.z - P.z, cook.x - P.x) + Math.PI + (i - 1) * 0.9, spot = { x: P.x + Math.cos(a) * 1.4, z: P.z + Math.sin(a) * 1.4 };
+    setTimeout(() => { if (busy(b) || b.job) return; goThenDo(b, spot, () => { faceTo(b, P); setAct(b, { kind: 'agent', until: T + rand(6, 9), next: T + 0.5, bounce: 0.04, every: 0.5, tilt: 0.24, soup: true }); b.happyUntil = T + 2; if (i === 0) say(b, pick(['mmm, soup!', 'thank you!', 'so warm…']), 1600); }); b.rush = true; }, 400 + i * 500);
+  });
+}
+// a few soft bits (snow, leaves, sawdust, steam) that drift off
+function puffAt(x, y, z, hex, n = 3, k = 1) {
+  for (let i = 0; i < n; i++) {
+    const m = new THREE.Mesh(new THREE.SphereGeometry(rand(0.05, 0.1) * k, 6, 4), puffMat.clone()); m.material.color.set(hex).convertSRGBToLinear();
+    m.position.set(x, y, z); scene.add(m);
+    puffs.push({ m, vx: rand(-0.6, 0.6), vz: rand(-0.6, 0.6), vy: hex === '#FFFFFF' ? rand(0.8, 1.4) : rand(-0.2, 0.6), life: 0.1 });
+  }
+}
+function jobsTick(dt) {
+  if (!TOWN || !town.group || !buds.length) return;
+  setUpWorkplaces();
+  pathSnowTick(dt);
+  if (T > jobs.nextPlan) { if (!jobs.planned) findSites(); jobs.planned = true; planJobs(); jobs.nextPlan = T + 12; }
+  siteTick();
+  // what each bud is doing, under its name; tools and loads shown only while working
+  const tags = T > jobs.nextTags; if (tags) jobs.nextTags = T + 0.5;
+  for (const b of buds) {
+    const working = b.job && ((b.state === 'act' && b.act && b.act.kind === 'job') || (b.state === 'walk' && b.onArrive));
+    if (b.rig) { b.rig.g.visible = !!working; b.rig.carry.visible = !!b.rig.loadKind && (b.state === 'walk' || b.state === 'act' || b.state === 'idle') && !!b.job; if (!b.job && b.rig.loadKind) carryLoad(b, null); }
+    if (!tags || b.agent) continue;
+    let doing = '';
+    if (b.state === 'act' && b.act && b.act.soup) doing = '🥣 having soup';
+    else if (working || (b.job && b.state === 'idle')) {
+      doing = JOB_TAGS[b.job];
+      if (b.job === 'build') doing = b.jw && b.jw.site && b.jw.site.name ? `🔨 building ${b.jw.site.name}’s house` : b.state === 'act' && b.act && b.act.saw ? '🪚 sawing planks' : '🔨 fixing up homes';
+      if (b.job === 'fish' && pond.frozen) doing = '🎣 ice fishing';
+      if (b.rig && b.rig.loadKind) doing = { log: '🪵 taking wood to the pile', plank: '🪵 carrying planks', fish: '🐟 taking a fish to the pot', berries: '🫐 taking berries to the pot' }[b.rig.loadKind];
+    }
+    if ((b.tag.dataset.doing || '') !== doing) b.tag.dataset.doing = doing;
+  }
+  // a tree that's being chopped gives a little shake
+  for (const o of obstacles) if (o.tree && o.tree.userData.shake > 0) { const u = o.tree.userData; u.shake = Math.max(0, u.shake - dt * 3); o.tree.rotation.z = (wx.wind > 0.02 ? o.tree.rotation.z : 0) + Math.sin(T * 40) * 0.04 * u.shake; }
+}
+
 /* ---------------- loop ---------------- */
 let T = 0, last = performance.now();
 function frame(now) {
@@ -5383,6 +5927,7 @@ function frame(now) {
   updateSky(dt);
   weatherTick(dt);
   townTick(dt);
+  jobsTick(dt);
   updateFriendTree();
   for (const c of clouds) {
     c.a += c.sp * dt * (1 + wx.wind * 3);
