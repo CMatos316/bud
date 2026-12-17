@@ -1102,7 +1102,7 @@ function buildTown() {
   // the notice board, and a well once ten buds live here, either side of the road where it meets the square
   {
     const p = TOWN.sites.board, b = new THREE.Group(), wood = townMat(WOOD);
-    b.add(TBOX(0.1, 1.5, 0.1, wood, -0.6, 0.75, 0)); b.add(TBOX(0.1, 1.5, 0.1, wood, 0.6, 0.75, 0)); b.add(TBOX(1.5, 0.9, 0.08, townMat('#C9965F'), 0, 1.2, 0));
+    b.add(TBOX(0.1, 1.5, 0.1, wood, -0.6, 0.75, -0.09)); b.add(TBOX(0.1, 1.5, 0.1, wood, 0.6, 0.75, -0.09));   // posts behind the board, not through it b.add(TBOX(1.5, 0.9, 0.08, townMat('#C9965F'), 0, 1.2, 0));
     b.add(TBOX(1.66, 0.1, 0.3, townMat('#C96A5A'), 0, 1.72, 0));
     [['#FFE98A', -0.42, 1.3], ['#BFDFFF', 0.05, 1.18], ['#FFC9DE', 0.44, 1.32], ['#CDEFCF', -0.2, 0.98]].forEach(([c, x, y]) => b.add(TBOX(0.3, 0.3, 0.02, townMat(c), x, y, 0.05)));
     b.position.set(p.x, 0, p.z); b.rotation.y = Math.atan2(-p.x, -p.z); group.add(b); obstacles.push({ x: p.x, z: p.z, r: 0.75 });
@@ -2792,7 +2792,7 @@ function drawBuildings() {
   // A flag says whose a building is: its owner's roof colour, or white for everyone's. A yellow board means a fee; a red bar, closed.
   const mark = (k) => (b) => { const info = B[k]; if (!info || typeof info !== 'object' || k === 'lamp') return; const own = info.owner && town.homes.get(info.owner);
     b.add(TBOX(0.05, 1.2, 0.05, dark, 1.05, 2.0, -0.5), TBOX(0.52, 0.32, 0.03, own ? own.roof : townMat('#FFFFFF'), 1.33, 2.42, -0.5));
-    if (info.mode === 'fee') b.add(TBOX(0.07, 0.7, 0.07, dark, -1.15, 0.35, 1.05), TBOX(0.5, 0.34, 0.06, townMat('#FFE98A'), -1.15, 0.82, 1.05));
+    if (info.mode === 'fee') b.add(TBOX(0.07, 0.7, 0.07, dark, -1.15, 0.35, 0.98), TBOX(0.5, 0.34, 0.06, townMat('#FFE98A'), -1.15, 0.82, 1.05));
     if (info.mode === 'closed') b.add(TBOX(1.0, 0.1, 0.06, townMat('#C8553D'), 0, 0.55, 1.05)); };
   const SPOT = { storehouse: [W.x - 1.0, W.z - 0.9, 0.5], workshop: [W.x + 1.0, W.z - 0.6, -0.4], hall: [W.x, W.z + 1.2, 0], stall: [E.x - 0.9, E.z + 0.4, 0.3], teahouse: [E.x + 0.8, E.z - 0.7, -0.5], garden: [s.well.x + 2.0, s.well.z + 0.4, 0.2] };
   const MAKE = {

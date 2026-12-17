@@ -364,7 +364,7 @@ function buildDecor() {
     g.position.set(x, y, z); out.add(g); obstacles.push({ x, z: z - 0.5, r: 0.6 }, { x, z: z + 0.5, r: 0.6 }); }
   // a signpost by the dock
   { const x = 2.3, z = SHORE - 3.2, y = height(x, z), g = new THREE.Group();
-    g.add(cyl(0.07, 0.08, 1.9, 6, mat('#7A5233'), 0, 0.95, 0));
+    g.add(cyl(0.07, 0.08, 1.9, 6, mat('#7A5233'), 0, 0.95, -0.13));   // the post stands behind the plank, so it doesn't cut through the words
     const plank = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.6, 0.08), [mat('#B5703E'), mat('#B5703E'), mat('#B5703E'), mat('#B5703E'), new THREE.MeshStandardMaterial({ map: signTex([['LIGHTHOUSE ↑', 34]], { h: 90 }), roughness: 0.9 }), mat('#B5703E')]);
     plank.position.y = 1.6; g.add(plank); g.position.set(x, y, z); g.rotation.y = -0.15; out.add(g); obstacles.push({ x, z, r: 0.35 }); }
 }
