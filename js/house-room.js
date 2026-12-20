@@ -58,6 +58,27 @@ export async function runHouse(data, kind, save) {
   const windowAt = (x, y, z, r = 0.5, ry = 0) => { const g = new THREE.Group(), pane = new THREE.Mesh(new THREE.CircleGeometry(r, 24), new THREE.MeshBasicMaterial({ color: SKY.pane })), fr = new THREE.Mesh(new THREE.TorusGeometry(r, 0.06, 6, 24), woodM); g.add(pane, fr, box(r * 2, 0.05, 0.04, woodM), box(0.05, r * 2, 0.04, woodM)); g.position.set(x, y, z); g.rotation.y = ry; room.add(g); };
   // a straight shelf with n spots along it
   function shelf(x, y, z, w, n) { room.add(box(w, 0.08, 0.5, woodM, x, y, z + 0.25)); for (const s of [-1, 1]) room.add(box(0.07, 0.3, 0.4, darkM, x + s * (w / 2 - 0.12), y - 0.18, z + 0.2)); for (let i = 0; i < n; i++) spots.push({ x: x - w / 2 + (i + 0.5) * w / n, y: y + 0.04, z: z + 0.27, ry: 0 }); }
+  // a bed: length along x, the head (headboard and pillow) at +x before it's turned by ry; the quilt is one of a few
+  // soft colours, the same every visit to the same home. Where it stands on the floor, buds walk round it.
+  const QUILTS = ['#E8A0A8', '#9CC7E8', '#F2C46D', '#A9D39E', '#C7B2E6', '#F0A77E'];
+  let hash = 0; for (const ch of String(data.owner?.id || data.owner?.trueName || kind)) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
+  const quiltM = M(QUILTS[hash % QUILTS.length]), sheetM = M('#FBF7EF');
+  let bedAt = null; const blocks = [];
+  function bed(x, z, ry, y = 0) {
+    const g = new THREE.Group(), L = 2.3, Wd = 1.7;
+    g.add(box(L, 0.3, Wd, woodM, 0, 0.15, 0));                                   // the frame
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) g.add(box(0.14, 0.12, 0.14, darkM, sx * (L / 2 - 0.1), 0.0, sz * (Wd / 2 - 0.1)));
+    g.add(box(0.14, 1.05, Wd + 0.1, woodM, L / 2 + 0.02, 0.52, 0), box(0.16, 0.1, Wd + 0.16, trimM, L / 2 + 0.02, 1.07, 0));   // the headboard
+    g.add(box(0.12, 0.55, Wd + 0.1, woodM, -L / 2 - 0.02, 0.27, 0));              // the footboard
+    g.add(box(L - 0.1, 0.18, Wd - 0.1, sheetM, 0, 0.39, 0));                      // the mattress
+    g.add(box(L * 0.62, 0.08, Wd - 0.02, quiltM, -L * 0.19, 0.5, 0));            // the quilt, and its turned-down edge
+    g.add(box(0.16, 0.09, Wd - 0.02, sheetM, L * 0.12 + 0.02, 0.51, 0));
+    const pillow = new THREE.Mesh(new THREE.SphereGeometry(0.4, 16, 10), sheetM); pillow.scale.set(0.55, 0.32, 1.45); pillow.position.set(L / 2 - 0.4, 0.55, 0); g.add(pillow);
+    g.position.set(x, y, z); g.rotation.y = ry; room.add(g);
+    // where a bud lies (the middle of the mattress, a little toward the pillow), and the floor it takes up
+    const c = Math.cos(ry), sn = Math.sin(ry); bedAt = { x: x + 0.15 * c, z: z - 0.15 * sn, y: y + 0.48 };
+    if (!y) { const hx = Math.abs(c) * L / 2 + Math.abs(sn) * Wd / 2, hz = Math.abs(sn) * L / 2 + Math.abs(c) * Wd / 2; blocks.push({ x0: x - hx - 0.55, x1: x + hx + 0.55, z0: z - hz - 0.55, z1: z + hz + 0.55 }); }
+  }
   const rectWalk = (W, D) => (x, z) => [clamp(x, -W / 2 + 0.75, W / 2 - 0.75), clamp(z, -D / 2 + 1.05, D / 2 - 0.2)];
   const roundWalk = (R) => (x, z) => { z = Math.min(z, R * 0.72); const d = Math.hypot(x, z), m = R - 1.15; return d > m ? [x / d * m, z / d * m] : [x, z]; };
   // the three plain walls of a boxy room (the fourth is away, so you can see in)
@@ -85,6 +106,7 @@ export async function runHouse(data, kind, save) {
       shelf(-2.75, 1.0, -D / 2 + 0.07, 2.5, 3); shelf(-2.75, 1.95, -D / 2 + 0.07, 2.5, 3);
       for (let i = 0; i < 6; i++) frames.push({ x: 0.2 + (i % 3) * 1.45, y: i < 3 ? 1.95 : 0.85, z: -D / 2 + 0.09, ry: 0 });
       rug(1.5, 0.6, 0.7); TALL = H + rise;
+      bed(W / 2 - 1.3, 0.75, 0);
     },
     // a hut: round, under a cone of rafters
     hut() {
@@ -92,6 +114,7 @@ export async function runHouse(data, kind, save) {
       for (let i = 0; i < 7; i++) { const a = Math.PI - 1.9 + i * 3.8 / 6, r = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, Math.hypot(R, 1.9), 6), trimM); r.position.set(Math.sin(a) * R / 2, H + 0.95, Math.cos(a) * R / 2); r.lookAt(0, H + 1.9, 0); r.rotateX(Math.PI / 2); room.add(r); }
       const post = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, H + 1.9, 8), woodM); post.position.set(0, (H + 1.9) / 2, -0.2); post.visible = false; room.add(post);
       rug(1.7, 0, 0.5); TALL = H + 1.9;
+      bed(-2.0, 0.85, Math.PI);
     },
     // a tall house: narrow, with the frames climbing the wall and a loft
     tall() {
@@ -102,6 +125,7 @@ export async function runHouse(data, kind, save) {
       for (let r = 0; r < 3; r++) shelf(-1.7, 0.75 + r * 0.92, -D / 2 + 0.07, 1.7, 2);
       for (let i = 0; i < 6; i++) frames.push({ x: 0.15 + (i % 2) * 1.3, y: 2.75 - Math.floor(i / 2) * 1.02, z: -D / 2 + 0.09, ry: 0 });
       rug(1.2, 0, 0.8);
+      bed(-1.35, -D / 2 + 0.9, Math.PI, 3.62);   // up in the loft
     },
     // an A-frame: the walls are the roof, meeting overhead
     aframe(canvas) {
@@ -111,6 +135,7 @@ export async function runHouse(data, kind, save) {
         const beam = box(Math.hypot(W / 2, top), 0.16, 0.2, canvas ? woodM : darkM, s * W / 4, top / 2, D / 2 - 0.1); beam.rotation.z = -s * Math.atan2(top, W / 2); room.add(beam); }
       shelf(0, 0.72, -D / 2 + 0.05, 5.4, 6);
       for (const [x, y] of [[-1.45, 1.85], [0, 1.85], [1.45, 1.85], [-0.72, 2.95], [0.72, 2.95], [0, 4.0]]) frames.push({ x, y, z: -D / 2 + 0.07, ry: 0, small: y > 3.5 });
+      bed(-2.45, 0.75, Math.PI);
       rug(1.4, 0, 0.9); SPAN = W; TALL = top; DEEP = D; walk = (x, z) => { z = clamp(z, -D / 2 + 1.05, D / 2 - 0.2); return [clamp(x, -W / 2 + 1.5, W / 2 - 1.5), z]; };
     },
     tent() { BUILD.aframe(true); },
@@ -121,6 +146,7 @@ export async function runHouse(data, kind, save) {
       ring(R, 1.6, 0.72);
       for (const [x, z, l] of [[-1.6, -1.4, 0.9], [0.4, -2.2, 0.6], [1.9, -0.8, 1.1], [-0.3, -0.4, 0.5]]) { const r = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.07, l, 5), darkM); r.position.set(x, H + 1.1 - l / 2, z); r.rotation.z = x * 0.08; room.add(r); }
       rug(1.6, 0, 0.5); TALL = H + 1.6;
+      bed(2.0, 0.85, 0);
     },
     // a house on stilts: planks, sea air, and windows either side
     stilt() {
@@ -131,9 +157,12 @@ export async function runHouse(data, kind, save) {
       shelf(0, 0.8, -D / 2 + 0.07, 6.2, 6);
       for (let i = 0; i < 6; i++) frames.push({ x: -2.75 + i * 1.1, y: 1.95, z: -D / 2 + 0.09, ry: 0 });
       rug(1.3, -0.4, 0.8);
+      bed(-W / 2 + 1.35, 0.55, Math.PI);
     },
   };
   (BUILD[kind] || BUILD.cottage)();
+  // buds walk round the bed: a spot that would be in it moves to the nearest side
+  if (blocks.length) { const w0 = walk; walk = (x, z) => { [x, z] = w0(x, z); for (const b of blocks) if (x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1) { const d = [[x - b.x0, b.x0, z], [b.x1 - x, b.x1, z], [z - b.z0, x, b.z0], [b.z1 - z, x, b.z1]].sort((p, q) => p[0] - q[0])[0]; const [x2, z2] = w0(d[1], d[2]); if (!(x2 > b.x0 && x2 < b.x1 && z2 > b.z0 && z2 < b.z1)) [x, z] = [x2, z2]; } return [x, z]; }; }
   lamp.position.set(0, TALL - 0.75, 0.6);
   // a lantern on a cord, and a mat where the door is
   { const cord = box(0.02, 0.5, 0.02, darkM, 0, lamp.position.y + 0.45, 0.6), glow = new THREE.Mesh(new THREE.SphereGeometry(0.17, 12, 9), new THREE.MeshStandardMaterial({ color: lin('#FFE9A8'), emissive: lin('#FFB94A'), emissiveIntensity: 1.1 })); glow.position.copy(lamp.position); room.add(cord, glow, box(0.3, 0.06, 0.3, darkM, 0, lamp.position.y + 0.2, 0.6));
@@ -183,7 +212,7 @@ export async function runHouse(data, kind, save) {
     return { look, root, turn, squash, b, tex, g: fc.getContext('2d'), key: '', blinkAt: 2, happy: false, x: 0, z: 0, tx: 0, tz: 0, yaw: 0, bob: Math.random() * 6, moving: false, h };
   }
   function face(v, now) {
-    const blink = now > v.blinkAt && now < v.blinkAt + 0.15 ? Math.sin((now - v.blinkAt) / 0.15 * Math.PI) : 0; if (now > v.blinkAt + 0.15) v.blinkAt = now + 2 + Math.random() * 4;
+    const blink = v.asleep ? 1 : now > v.blinkAt && now < v.blinkAt + 0.15 ? Math.sin((now - v.blinkAt) / 0.15 * Math.PI) : 0; if (now > v.blinkAt + 0.15) v.blinkAt = now + 2 + Math.random() * 4;
     const key = blink.toFixed(1) + v.happy; if (key === v.key) return; v.key = key;
     v.g.clearRect(0, 0, FACE_W, FACE_H); drawEyeStyle(v.g, v.look.eyes || 'classic', FACE_W / 2, FACE_H / 2, v.b.eyeR * (FACE_W / (v.b.eyeR * 4.4)), blink, v.happy, '#15161F', { x: 0, y: 0.15 }, null); v.tex.needsUpdate = true;
   }
@@ -191,12 +220,15 @@ export async function runHouse(data, kind, save) {
   const me = data.you ? makeBud(data.you, 1.5) : null, life = data.life || null, host = !data.mine && (!life || life.in) ? makeBud(data.owner, 1.5) : null;   // on the living island the bud is only here when it is actually at home
   if (me) { me.x = me.tx = door[0]; me.z = me.tz = door[1]; me.yaw = Math.PI; }
   if (host) { const p = walk(-1.6, -0.6); host.x = host.tx = p[0]; host.z = host.tz = p[1]; host.wait = 2; }
+  const lateNow = (() => { const h = new Date().getHours(); return tod === 'night' && (h >= 22 || h < 7); })();
+  if (host && (life ? life.asleep : lateNow) && bedAt) { host.x = host.tx = bedAt.x; host.z = host.tz = bedAt.z; host.lift = bedAt.y - 0.3; host.yaw = host.faceTo = 0; host.asleep = true;
+    const lump = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 12), quiltM); lump.scale.set(0.98, 0.42, 0.9); lump.position.set(bedAt.x, bedAt.y + 0.02, bedAt.z + 0.12); room.add(lump); }   // the quilt pulled up   // asleep: tucked up in bed
   function moveBud(v, dt, speed) {
     const dx = v.tx - v.x, dz = v.tz - v.z, d = Math.hypot(dx, dz); v.moving = d > 0.06;
     if (v.moving) { const st = Math.min(d, speed * dt); v.x += dx / d * st; v.z += dz / d * st; }
     let want = v.moving ? Math.atan2(dx, dz) : (v.faceTo ?? 0), turn = want - v.yaw; while (turn > Math.PI) turn -= Math.PI * 2; while (turn < -Math.PI) turn += Math.PI * 2; v.yaw += turn * Math.min(1, dt * 9);
     const hop = v.moving ? Math.abs(Math.sin(now * 11 + v.bob)) * 0.2 : 0; v.pop = Math.max(0, (v.pop || 0) - dt * 3);
-    v.root.position.set(v.x, hop + v.pop * 0.3, v.z); v.turn.rotation.y = v.yaw; v.squash.rotation.x = v.moving ? 0.12 : 0; v.squash.scale.y = 1 + (v.moving ? 0 : Math.sin(now * 2 + v.bob) * 0.02);
+    v.root.position.set(v.x, (v.lift || 0) + hop + v.pop * 0.3, v.z); v.turn.rotation.y = v.yaw; v.squash.rotation.x = v.moving ? 0.12 : 0; v.squash.scale.y = 1 + (v.moving ? 0 : Math.sin(now * 2 + v.bob) * 0.02);
     face(v, now);
   }
 
@@ -218,6 +250,14 @@ export async function runHouse(data, kind, save) {
   }
   renderer.domElement.addEventListener('pointerdown', (e) => { e.preventDefault(); tapAt(e.clientX, e.clientY); });
   const keys = new Set(); addEventListener('keydown', (e) => keys.add(e.key)); addEventListener('keyup', (e) => keys.delete(e.key));
+  // by the door: a button (and Space or E) to step back outside, the way you'd go out on the island
+  const outBtn = el('button', null); outBtn.type = 'button'; outBtn.hidden = true;
+  outBtn.style.cssText = 'position:fixed;z-index:8;left:0;right:0;margin-inline:auto;width:max-content;bottom:calc(74px + env(safe-area-inset-bottom,0px));display:inline-flex;align-items:center;gap:10px;font:inherit;font-weight:600;font-size:17px;min-height:50px;padding:12px 24px;border-radius:999px;border:0;background:#15161F;color:#fff;cursor:pointer;box-shadow:0 10px 26px -12px rgba(0,0,0,.45)';
+  outBtn.append(el('span', null, 'Go outside')); if (!matchMedia('(pointer: coarse)').matches) { const k = el('kbd', null, 'Space'); k.style.cssText = 'font:inherit;font-size:12px;font-weight:500;opacity:.7;border:1px solid currentColor;border-radius:6px;padding:1px 6px'; outBtn.append(k); }
+  document.body.append(outBtn);
+  const goOut = () => { S.play('pop', { gain: 0.4, rate: 0.9 }); location.href = '/world'; };
+  outBtn.addEventListener('click', goOut);
+  addEventListener('keydown', (e) => { if ((e.code === 'Space' || e.code === 'KeyE') && !outBtn.hidden && $('sheet').hidden && !e.repeat) { e.preventDefault(); goOut(); } });
 
   /* ---------- the sheets: look at a doodle, or (in your own home) choose what goes where ---------- */
   const sheet = $('sheet'), sTitle = $('sTitle'), sBody = $('sBody'), sNote = $('sNote');
@@ -274,11 +314,12 @@ export async function runHouse(data, kind, save) {
       const kx = (keys.has('ArrowRight') || keys.has('d') ? 1 : 0) - (keys.has('ArrowLeft') || keys.has('a') ? 1 : 0), kz = (keys.has('ArrowDown') || keys.has('s') ? 1 : 0) - (keys.has('ArrowUp') || keys.has('w') ? 1 : 0);
       if (kx || kz) { going = null; [me.tx, me.tz] = walk(me.x + kx * 0.6, me.z + kz * 0.6); me.faceTo = 0; }
       moveBud(me, dt, 3.4);
+      { const byDoor = Math.hypot(me.x - door[0], me.z - door[1]) < 1.3; if (outBtn.hidden === byDoor) outBtn.hidden = !byDoor; }
       if (going) { going.t += dt; if (!me.moving || going.t > 4) { const u = going.u; going = null; open(u); } }
     }
     if (host) {   // the bud who lives here potters about, and turns to look at you when you're close
-      host.wait -= dt; if (life && life.asleep) { host.wait = 9; host.squash.rotation.x = 0.1; } if (host.wait <= 0 && !host.moving) { host.wait = 3 + Math.random() * 4; [host.tx, host.tz] = walk((Math.random() - 0.5) * SPAN * 0.7, (Math.random() - 0.6) * DEEP * 0.6); }
-      host.faceTo = me && Math.hypot(me.x - host.x, me.z - host.z) < 2.6 ? Math.atan2(me.x - host.x, me.z - host.z) : 0; host.happy = me && Math.hypot(me.x - host.x, me.z - host.z) < 2.2; moveBud(host, dt, 1.5);
+      host.wait -= dt; if (host.asleep) { host.wait = 9; host.squash.rotation.x = 0.1; } if (host.wait <= 0 && !host.moving) { host.wait = 3 + Math.random() * 4; [host.tx, host.tz] = walk((Math.random() - 0.5) * SPAN * 0.7, (Math.random() - 0.6) * DEEP * 0.6); }
+      if (!host.asleep) host.faceTo = me && Math.hypot(me.x - host.x, me.z - host.z) < 2.6 ? Math.atan2(me.x - host.x, me.z - host.z) : 0; host.happy = me && Math.hypot(me.x - host.x, me.z - host.z) < 2.2; moveBud(host, dt, 1.5);
     }
     const wantX = me ? clamp(me.x, -pan, pan) : 0; if (Math.abs(wantX - camX) > 0.001) { camX += (wantX - camX) * Math.min(1, dt * 4); aim(); }
     for (const v of spotViews) if (v.item) { v.pop = Math.max(0, (v.pop || 0) - dt * 2.5); v.item.position.y = Math.sin(v.pop * Math.PI) * 0.35; v.item.rotation.y += dt * 0.35; }
