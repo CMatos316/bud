@@ -253,6 +253,7 @@ function signTex(lines, { w = 256, h = 128, bg = '#E9D7B4', ink = '#3A2A1E', siz
    Longer than it is wide, floating in a sea of clouds: the dock at the south tip, a meadow, a pine wood to the
    west, a lagoon to the east, and at the north end a hill with the lighthouse on top. +z is south. */
 const EX = 27, EZ = 40, HILL = 5.2;
+const BENCH = { x: 19.5, z: -3.5, seatY: 0.56, half: 0.66 };   // looking east over the clouds; seats either side of the middle
 const LH = { x: 0, z: -27 }, LAG = { x: 12.5, z: 8, r: 6.4 }, WOOD = { x: -13.5, z: -1, r: 9.5 }, ROCKS = { x: 13, z: -19, r: 7.5 }, RING = { x: -15.5, z: -17, r: 2.7 };
 const edgeWobble = (a) => 1 + 0.06 * Math.sin(3 * a + 1.3) + 0.04 * Math.sin(5 * a + 0.4) + 0.025 * Math.sin(8 * a + 2);
 const edgeR = (a) => edgeWobble(a) / Math.sqrt((Math.cos(a) / EX) ** 2 + (Math.sin(a) / EZ) ** 2);
@@ -393,9 +394,10 @@ function buildDecor() {
     if (i === 0) { const patch = box(0.36, 0.5, 0.05, mat('#C3C7D6'), x + Math.cos(a) * 0.37, height(x, z) + 0.75, z + Math.sin(a) * 0.37); patch.rotation.y = Math.PI / 2 - a; out.add(patch); }   // the outer face of this one has a carving on it (CARVE)
   }
   // a bench looking east over the clouds
-  { const x = 19.5, z = -3.5, y = height(x, z), g = new THREE.Group(), w = mat('#B5703E');
-    g.add(box(0.5, 0.1, 2, w, 0, 0.5, 0), box(0.1, 0.7, 2, w, -0.28, 0.85, 0), box(0.42, 0.5, 0.1, mat('#7A5233'), 0, 0.25, 0.8), box(0.42, 0.5, 0.1, mat('#7A5233'), 0, 0.25, -0.8));
-    g.position.set(x, y, z); out.add(g); obstacles.push({ x, z: z - 0.5, r: 0.6 }, { x, z: z + 0.5, r: 0.6 }); }
+  // (long enough for two to sit on: see "the bench" further down)
+  { const { x, z } = BENCH, y = height(x, z), g = new THREE.Group(), w = mat('#B5703E');
+    g.add(box(0.62, 0.1, 3.1, w, 0, 0.5, 0), box(0.1, 0.8, 3.1, w, -0.34, 0.9, 0), box(0.5, 0.5, 0.1, mat('#7A5233'), 0, 0.25, 1.35), box(0.5, 0.5, 0.1, mat('#7A5233'), 0, 0.25, -1.35));
+    g.position.set(x, y, z); out.add(g); obstacles.push({ x, z: z - 0.95, r: 0.62 }, { x, z, r: 0.62 }, { x, z: z + 0.95, r: 0.62 }); }
   // a signpost by the dock
   { const x = 2.3, z = SHORE - 3.2, y = height(x, z), g = new THREE.Group();
     g.add(cyl(0.07, 0.08, 1.9, 6, mat('#7A5233'), 0, 0.95, -0.13));   // the post stands behind the plank, so it doesn't cut through the words
@@ -704,11 +706,16 @@ function placeGloam() {
   const hour = HOUR_NOW, slot = Math.floor(hour / 3), r = seededRng('gloam:' + DAY + ':' + slot)(), want = params.get('gloam');
   const indoors = want ? want === 'in' : (NIGHT > 0.6 || WX.rain > 0.25 || WX.snow > 0.25 || r < 0.25);
   if (indoors) Object.assign(gloamAt, { area: 'in', x: -0.55, z: -1.75, heading: 0.35, doing: 'stove' });
-  else if (want === 'fish' || (!want && r < 0.55 && !SNOW)) Object.assign(gloamAt, { area: 'out', x: LAG.x - LAG.r * 1.06, z: LAG.z + 1.2, heading: Math.PI / 2, doing: 'fish' });
-  else if (want === 'garden' || (!want && r < 0.78 && !SNOW)) Object.assign(gloamAt, { area: 'out', x: -4.3, z: LH.z + 2.6, heading: -1.9, doing: 'garden' });
+  else if (want === 'fish' || (!want && r < 0.5 && !SNOW)) Object.assign(gloamAt, { area: 'out', x: LAG.x - LAG.r * 1.06, z: LAG.z + 1.2, heading: Math.PI / 2, doing: 'fish' });
+  else if (want === 'garden' || (!want && r < 0.68 && !SNOW)) Object.assign(gloamAt, { area: 'out', x: -4.3, z: LH.z + 2.6, heading: -1.9, doing: 'garden' });
+  else if (want === 'bench' || (!want && r < 0.9)) Object.assign(gloamAt, { area: 'out', ...benchSeat(-1), heading: Math.PI / 2, doing: 'bench' });
   else Object.assign(gloamAt, { area: 'out', x: 2.9, z: LH.z + 4.9, heading: 0.3, doing: 'porch' });
   gloam.x = gloamAt.x; gloam.z = gloamAt.z; gloam.heading = gloam.home = gloamAt.heading;
   gloam.rod.visible = gloamAt.doing === 'fish';
+  // once they've found each other again, Wick comes over through the stones some days, and they sit on the bench together
+  const wv = params.get('wick');
+  visit.on = gloamAt.doing === 'bench' && !!wickBud && (wv === 'bench' || (trip.reunited && wv !== 'home' && seededRng('wick:' + DAY + ':' + slot)() < 0.6));
+  if (visit.on) Object.assign(wickBud, benchSeat(1), { heading: Math.PI / 2, appear: 1, goal: null });
 }
 
 /* ---------------- dinner on the Rock ----------------
@@ -1467,12 +1474,101 @@ function startPeek() {
   camera.fov = 12; camera.updateProjectionMatrix(); snapCam = true;
   if (scene.fog) { peekFog = [scene.fog.near, scene.fog.far]; scene.fog.near = 260; scene.fog.far = 700; }
   const showGloam = gloam && gloamAt.area === 'out'; if (gloam) gloam.root.visible = showGloam;
-  setTimeout(() => { if (peek) toast(showGloam ? pick(['…is that gloam?! hi gloam!', 'i can see gloam!']) : NIGHT > 0.5 ? 'i can see the lamp from here…' : 'it’s pointed right at the lighthouse!', 3000); }, 700);
+  setTimeout(() => { if (peek) toast(showGloam && visit.on ? pick(['gloam AND wick, on the bench together…', 'aww. they’re sharing the bench!']) : showGloam ? pick(['…is that gloam?! hi gloam!', 'i can see gloam!']) : NIGHT > 0.5 ? 'i can see the lamp from here…' : 'it’s pointed right at the lighthouse!', 3000); }, 700);
 }
 function endPeek() {
   peek = false; $('scope').hidden = true; camera.fov = 38; camera.updateProjectionMatrix(); snapCam = true;
   if (scene.fog && peekFog) { [scene.fog.near, scene.fog.far] = peekFog; peekFog = null; }
   if (gloam) gloam.root.visible = gloamAt.area === area;
+}
+
+/* ---------------- the bench ----------------
+   Sit on it and look out over the clouds. Some days Gloam is already sitting there (it scoots over, grumbling),
+   and once Gloam and Wick have found each other again, some days Wick has come over too, and the two of them
+   sit there together, leaning, bickering softly. They're not just old friends. */
+const benchSeat = (side) => ({ x: BENCH.x + 0.04, z: BENCH.z + side * BENCH.half });   // side -1 is the north end (Gloam's), +1 the south
+let benchSit = null;   // you, sitting on it: { x, z, y, side }
+const visit = { on: false, seen: false, next: 0, heart: 0, lean: 0, lines: 0, queue: [] };
+const gloamSits = () => gloam && gloamAt.doing === 'bench' && gloamAt.area === 'out' && !gloam.goal && (!trip.phase || trip.phase === 'hear');
+// the end of the bench you'd sit on, or null if it's taken
+function freeSeat() {
+  if (visit.on) return null;
+  if (gloamSits()) return 1;
+  return me.z < BENCH.z ? -1 : 1;
+}
+function sitOnBench() {
+  const side = freeSeat(); if (side == null) return;
+  const p = benchSeat(side);
+  benchSit = { ...p, side, y: height(p.x, p.z) + BENCH.seatY }; walkTo = null; me.vx = me.vz = 0; me.y = 0; me.vy = 0;
+  me.x = p.x; me.z = p.z; me.heading = Math.PI / 2; me.landAt = T; S.play('boing', { gain: 0.35, rate: 1.2 });
+  if (!moved) firstMove();
+  if (gloamSits()) {
+    const lvl = away.met ? away.level : 0;
+    say(me, pick(['mind if i sit?', 'scoot over!', 'hi gloam. nice view.']), 1700);
+    setTimeout(() => { if (benchSit && gloamSits()) { gloam.look = me; gloamSay(pick([['…it’s a free bench. unfortunately.', '…don’t wiggle.'], ['hmph. sit, then. quietly.', '…mind the splinter. no, the other one.'], ['…fine. the view’s better with two. don’t quote me.', '…you can stay. the clouds are slow today.'], ['…i was hoping you’d come by.', '…there. now it’s a proper bench.']][lvl]), 3400); } }, 1900);
+  } else {
+    say(me, pick(['ahh. what a view.', 'clouds all the way down…', 'i could sit here all day.', 'a very good sitting bench.']), 2200);
+  }
+  toast(TOUCH ? 'Move the stick to get up.' : 'Move to get up.', 2600);
+}
+function standUp() {
+  if (!benchSit) return;
+  me.x = BENCH.x + 1.15; me.z = benchSit.z; benchSit = null; me.y = 0.01; me.vy = 3.2; me.landAt = T;
+}
+// the two of them, when Wick has come over
+const BENCH_TALK = [
+  [['w', 'you’re doing the face again.'], ['g', '…i don’t have a face.'], ['w', 'you have the softest face on this whole rock.']],
+  [['g', '…you’re on my side of the bench.'], ['w', 'there are no sides. it’s a bench.'], ['g', '…hm. fine. stay there, then.']],
+  [['w', 'count the clouds with me?'], ['g', 'there are four hundred and twelve.'], ['w', 'you counted them without me?!'], ['g', '…i was waiting for you to get here.']],
+  [['w', 'remember the night the lamp went out?'], ['g', '…you kept it lit with your hands until morning.'], ['w', 'they were very warm hands.'], ['g', '…they still are.']],
+  [['g', 'your scarf is crooked.'], ['w', 'fix it, then.'], ['g', '…there.'], ['w', 'thank you, love.']],
+  [['w', 'i brought you a star. it’s only a small one.'], ['g', '…it’s the best one.']],
+  [['g', 'the tea’s better when you make it.'], ['w', 'it’s the same tea, gloam.'], ['g', 'it isn’t.']],
+  [['w', 'stay over at the tree tonight?'], ['g', '…someone has to light the lamp.'], ['w', 'then i’ll stay here.'], ['g', '…the kettle’s on, then.']],
+  [['g', '…you’re leaning on me.'], ['w', 'mm-hm.'], ['g', '…', 1600], ['g', '…don’t stop.']],
+];
+const HELLO_BENCH = [['g', '…we’re just sitting. it’s a bench. that’s what benches are for.'], ['w', 'he saved me the warm side.'], ['g', '…there is no warm side.'], ['me', 'awww.']];
+// little hearts that float up off the bench now and then
+const heartTex = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
+  g.fillStyle = '#FF8FA3'; g.beginPath(); g.moveTo(32, 54); g.bezierCurveTo(4, 34, 8, 8, 32, 20); g.bezierCurveTo(56, 8, 60, 34, 32, 54); g.fill();
+  return new THREE.CanvasTexture(c);
+})();
+const hearts = [];
+function puffHeart() {
+  const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: heartTex, transparent: true, depthWrite: false }));
+  const y = height(BENCH.x, BENCH.z) + BENCH.seatY + Math.max(gloam.height, wickBud.height) * 0.95;
+  m.position.set(BENCH.x + 0.1, y, BENCH.z + (Math.random() - 0.5) * 0.4); m.scale.setScalar(0.5); out.add(m); hearts.push({ m, t: 0, y, dx: (Math.random() - 0.5) * 0.5 });
+}
+function benchSay(who, text, ms) { const b = who === 'g' ? gloam : who === 'w' ? wickBud : me; if (b === gloam) gloamSay(text, ms); else say(b, text, ms); if (b !== me) b.happyUntil = T + 1.5; }
+// (on the game clock, not timers, so a line never lands on top of the one before it)
+function playBench(lines) {
+  let at = 0;
+  for (const [who, text, wait] of lines) { const ms = wait || 1800 + text.length * 45; visit.queue.push({ at: T + at / 1000, who, text, ms: ms - 150 }); at += ms; }
+  return at;
+}
+function benchTick(dt) {
+  for (let i = hearts.length - 1; i >= 0; i--) {
+    const h = hearts[i]; h.t += dt; const u = h.t / 2.4;
+    h.m.position.y = h.y + u * 1.3; h.m.position.x = BENCH.x + 0.1 + Math.sin(h.t * 3) * 0.12 + h.dx * u; h.m.material.opacity = u < 0.15 ? u / 0.15 : 1 - (u - 0.15) / 0.85; h.m.scale.setScalar(0.4 + u * 0.3);
+    if (u >= 1) { out.remove(h.m); h.m.material.dispose(); hearts.splice(i, 1); }
+  }
+  if (!visit.on || !wickBud) return;
+  // Wick leans into Gloam, and Gloam (eventually) leans back
+  visit.lean = lerp(visit.lean, 1, Math.min(1, dt * 0.6));
+  wickBud.root.rotation.order = gloam.root.rotation.order = 'YXZ';
+  wickBud.root.rotation.z = -0.16 * visit.lean + Math.sin(T * 0.7) * 0.015;
+  if (gloamSits()) gloam.root.rotation.z = 0.07 * visit.lean;
+  while (visit.queue.length && T >= visit.queue[0].at) { const q = visit.queue.shift(); if (area === 'out') benchSay(q.who, q.text, q.ms); }
+  if (area !== 'out' || mode !== 'play') return;
+  const d = Math.hypot(me.x - BENCH.x, me.z - BENCH.z);
+  if (T > visit.heart && d < 22) { visit.heart = T + 4 + Math.random() * 5; puffHeart(); }
+  if (d > 9) return;
+  if (!visit.seen) { visit.seen = true; visit.next = T + playBench(HELLO_BENCH) / 1000 + 9; return; }
+  if (T > visit.next && T > gloam.bubbleUntil && T > wickBud.bubbleUntil) {
+    const talk = BENCH_TALK[(visit.lines++ + Math.floor(seededRng('bench:' + DAY)() * BENCH_TALK.length)) % BENCH_TALK.length];
+    visit.next = T + playBench(talk) / 1000 + 10 + Math.random() * 8;
+  }
 }
 
 /* ---------------- Gloam goes to see Wick ----------------
@@ -1535,8 +1631,10 @@ function followTick(dt) {
   if (gloam.goal && stepTo(gloam, gloam.goal, dt, trip.phase === 'follow' ? SPEED * 0.95 : 2.6)) { gloam.goal = null; if (gloam.faceTo) gloam.heading = Math.atan2(gloam.faceTo.x - gloam.x, gloam.faceTo.z - gloam.z); }
   // Wick, once you can see him
   if (wickBud) {
-    const show = area === 'hollow' && wickBud.appear > 0; wickBud.root.visible = show;
-    if (show) {
+    const onBench = visit.on && (area === 'out' || peek), show = onBench || (area === 'hollow' && wickBud.appear > 0 && !visit.on); wickBud.root.visible = show; if (!show && wickBud.bubble) wickBud.bubble.hidden = true;
+    if (onBench) { wickBud.moving = 0; wickBud.look = Math.hypot(me.x - wickBud.x, me.z - wickBud.z) < 5 ? me : gloam; placeBud(wickBud, dt, height(wickBud.x, wickBud.z) + BENCH.seatY); placeBubble(wickBud); }
+    else if (show) {
+      wickBud.root.rotation.z = 0;
       if (wickBud.goal && stepTo(wickBud, wickBud.goal, dt, 2.2)) wickBud.goal = null;
       else if (!wickBud.goal) { const f = trip.phase === 'scene' || trip.phase === 'tea' ? gloam : me; wickBud.heading += angleTo(wickBud.heading, Math.atan2(f.x - wickBud.x, f.z - wickBud.z)) * Math.min(1, dt * 3); }
       if (!wickBud.goal && trip.phase !== 'scene') wickBud.moving = lerp(wickBud.moving, 0, Math.min(1, dt * 8));
@@ -1645,7 +1743,7 @@ async function sellToWick(kind, btn) {
   toast(`${FINDS[kind].icon} Sold. +${r.got} Glow (you have ✨ ${away.glow}).`, 3200);
   openSell();
 }
-function talkWick() { me.heading = Math.atan2(wickBud.x - me.x, wickBud.z - me.z); wickBud.happyUntil = T + 2; say(wickBud, trip.phase === 'tea' ? pick(['he came. he actually came.', 'shh. he’s pretending not to enjoy the tea.', 'thank you, small one.']) : pick(WICK_TALK), 3800); }
+function talkWick() { me.heading = Math.atan2(wickBud.x - me.x, wickBud.z - me.z); wickBud.happyUntil = T + 2; say(wickBud, visit.on ? pick(['hello, small one! come to see us?', 'isn’t he lovely when he’s pretending to be cross?', 'i came for the view. …and the company.', 'shh. he’s nearly smiling.']) : trip.phase === 'tea' ? pick(['he came. he actually came.', 'shh. he’s pretending not to enjoy the tea.', 'thank you, small one.']) : pick(WICK_TALK), 3800); }
 
 /* travelling through the stones: they light one after another, your bud hops, and with a flash you're at the other ring */
 let beenTree = false;
@@ -1846,6 +1944,7 @@ const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), floorPlane = new T
 // tap a spot and your bud walks there
 function tapAt(px, py) {
   if (mode !== 'play' || area === 'top' || peek || ride.on) return;
+  if (benchSit) { standUp(); return; }
   ndc.set(px / innerWidth * 2 - 1, -(py / innerHeight) * 2 + 1); ray.setFromCamera(ndc, camera);
   if (area === 'in') { if (ray.ray.intersectPlane(floorPlane, v3) && Math.hypot(v3.x, v3.z) < RR + 1.5) walkTo = { x: v3.x, z: v3.z, t: T + 6 }; return; }
   if (area === 'hollow') { if (ray.ray.intersectPlane(hollowPlane, v3) && Math.hypot(v3.x, v3.z) < HR + 1.5) walkTo = { x: v3.x, z: v3.z, t: T + 6 }; return; }
@@ -1868,6 +1967,11 @@ function pushOut(list, p, rad) {
 function steer(dt) {
   if (lookStick.on && !lookStick.mouse && Math.hypot(lookStick.x, lookStick.y) > 0.08) turnView(-lookStick.x * Math.abs(lookStick.x) * dt * 3, lookStick.y * Math.abs(lookStick.y) * dt * 1.4);
   if (ride.on) { rideSwing(dt); return; }
+  if (benchSit) {   // sitting on the bench: move to get up
+    me.x = benchSit.x; me.z = benchSit.z; me.vx = me.vz = 0; me.moving = 0; me.heading += angleTo(me.heading, Math.PI / 2) * Math.min(1, dt * 6);
+    if (mode === 'play' && inputVec().d > 0.5) standUp();
+    return;
+  }
   if (peek) { me.vx = me.vz = 0; me.moving = 0; return; }
   if (me.fly) {   // flying off the swing: keep going until you land
     if (me.y <= 0 && me.vy === 0) me.fly = null;
@@ -2020,6 +2124,7 @@ function talk() {
   me.heading = Math.atan2(gloam.x - me.x, gloam.z - me.z);
   let line;
   if (!away.met) line = LINES.first[0];
+  else if (visit.on && !firstToday) line = pick(['…he’s visiting. it’s allowed.', '…don’t look at us like that.', 'shh. we’re watching the clouds.', '…he came all the way through the stones. for a bench. the fool.', '…go on. we’re busy. sitting.']);
   else if (trip.phase === 'tea') line = pick(['…don’t look at me like that. it’s good tea.', '…he hasn’t changed. not one bit.', '…go on. we’re talking.']);
   else if (firstToday) line = pick(LINES.hi[lvl]);
   else {
@@ -2143,6 +2248,13 @@ function findAction() {
   if (area === 'top') return { label: 'Climb back down', run: goDown };
   // by the shelf, the shelf comes first unless the keeper is nearer (it often sits close by)
   if (area === 'in' && near(SHELF.x, SHELF.z, 1.5) && !(gloam && gloamAt.area === 'in' && Math.hypot(me.x - gloam.x, me.z - gloam.z) < Math.hypot(me.x - SHELF.x, me.z - SHELF.z))) return { label: `Look at ${away.met ? KEEPER + '’s' : 'the'} shelf`, run: openShelf };
+  // the bench: sit down (next to Gloam, if it's there), or get up; with Wick over, talk to whichever of them is nearer
+  if (area === 'out' && !skate.on) {
+    if (benchSit) return gloamSits() ? { label: `Talk to ${away.met ? KEEPER : 'the keeper'}`, run: talk } : { label: 'Get up', run: standUp };
+    const fs = freeSeat();
+    if (fs != null && Math.hypot(me.x - (BENCH.x + 0.95), me.z - (BENCH.z + fs * BENCH.half)) < 1.25) return { label: gloamSits() ? `Sit with ${away.met ? KEEPER : 'the keeper'}` : 'Sit on the bench', run: sitOnBench };
+    if (visit.on && wickBud && Math.hypot(me.x - wickBud.x, me.z - wickBud.z) < Math.min(2.7, Math.hypot(me.x - gloam.x, me.z - gloam.z))) return { label: 'Sell to Wick', run: () => { talkWick(); openSell(); } };
+  }
   if (gloam && gloamAt.area === area && near(gloam.x, gloam.z, 2.7) && trip.phase !== 'follow' && trip.phase !== 'hear' && trip.phase !== 'scene') {
     if (away.pages.includes(LETTER) && !away.letter) return { label: 'Give Gloam the letter', run: giveLetter };
     return { label: `Talk to ${away.met ? KEEPER : 'the keeper'}`, run: talk };
@@ -2165,10 +2277,11 @@ function findAction() {
   }
   if (area === 'hollow') {
     if (wick.busy || trip.phase === 'scene') return null;
-    if (wickBud && wickBud.appear >= 1) offer(wickBud.x, wickBud.z, 2.2, { label: 'Sell to Wick', run: () => { talkWick(); openSell(); } });
+    if (wickBud && wickBud.appear >= 1 && !visit.on) offer(wickBud.x, wickBud.z, 2.2, { label: 'Sell to Wick', run: () => { talkWick(); openSell(); } });
     offer(HMAT.x, HMAT.z + 0.3, 1.3, { label: 'Go back outside', run: goOutTree });
     for (const [k, c] of Object.entries(CLUES)) if (!c.line && !c.quiet) offer(c.x, c.z, c.reach || 1.9, { label: c.label, run: () => inspect(k) });   // only the book and the map open up
-    offer(LADDER.x, LADDER.z, 1.6, wick.met && !(wickBud && wickBud.appear >= 1) ? { label: 'Sell to Wick', run: () => { callWick(); openSell(); } } : { label: 'Look up the ladder', run: () => { me.heading = Math.atan2(LADDER.x - me.x, LADDER.z - me.z); say(me, pick(['it goes all the way up into the branches…', 'there’s a light up there…']), 2200); } });
+    if (visit.on) offer(LADDER.x, LADDER.z, 1.6, { label: 'Look up the ladder', run: () => { me.heading = Math.atan2(LADDER.x - me.x, LADDER.z - me.z); say(me, pick(['nobody home… i bet wick’s over on the rock with gloam!', 'wick? …he must be at the bench with gloam.']), 3000); } });
+    else offer(LADDER.x, LADDER.z, 1.6, wick.met && !(wickBud && wickBud.appear >= 1) ? { label: 'Sell to Wick', run: () => { callWick(); openSell(); } } : { label: 'Look up the ladder', run: () => { me.heading = Math.atan2(LADDER.x - me.x, LADDER.z - me.z); say(me, pick(['it goes all the way up into the branches…', 'there’s a light up there…']), 2200); } });
     return near1;
   }
   if (area === 'in') {
@@ -2313,7 +2426,7 @@ function frame(ms) {
   const t = ms / 1000, dt = Math.min(0.05, t - last || 0.016); last = t; T += dt;
   if (!me) { renderer.render(scene, camera); return; }
   if (cut) runCut(dt); else steer(dt);
-  const gy = cut ? cut.gy : ride.on ? ride.y : skate.on ? ICE_Y : floorY(me.x, me.z);
+  const gy = cut ? cut.gy : ride.on ? ride.y : benchSit ? benchSit.y : skate.on ? ICE_Y : floorY(me.x, me.z);
   placeBud(me, dt, gy);
 
   // the ferry bobs at its mooring
@@ -2322,12 +2435,14 @@ function frame(ms) {
   // the keeper: turns to look at you (slowly, and at first not at all), mutters if you keep it company
   if (gloam && gloam.root.visible) {
     const d = Math.hypot(me.x - gloam.x, me.z - gloam.z), sameArea = gloamAt.area === area, lvl = away.level;
-    const facing = sameArea && d < 6 && (lvl >= 1 || T < (gloam.lookUntil || 0)) ? Math.atan2(me.x - gloam.x, me.z - gloam.z) : gloam.home;
+    let facing = sameArea && d < 6 && (lvl >= 1 || T < (gloam.lookUntil || 0)) ? Math.atan2(me.x - gloam.x, me.z - gloam.z) : gloam.home;
+    if (gloamSits()) facing = gloam.home + clamp(angleTo(gloam.home, facing), -0.6, 0.6);   // sitting down, it only turns its head
+    else gloam.root.rotation.z = 0;
     if (!gloam.goal && trip.phase !== 'scene' && trip.phase !== 'tea') gloam.heading += angleTo(gloam.heading, facing) * Math.min(1, dt * (1.2 + lvl));
     else if (!gloam.goal && trip.phase === 'scene' && wickBud && wickBud.appear > 0) gloam.heading += angleTo(gloam.heading, Math.atan2(wickBud.x - gloam.x, wickBud.z - gloam.z)) * Math.min(1, dt * 3);
     if (!gloam.goal && trip.phase) gloam.moving = lerp(gloam.moving, 0, Math.min(1, dt * 8));
     gloam.look = sameArea && d < 8 ? me : null;
-    placeBud(gloam, dt, floorIn(gloamAt.area, gloam.x, gloam.z));
+    placeBud(gloam, dt, floorIn(gloamAt.area, gloam.x, gloam.z) + (gloamSits() ? BENCH.seatY : 0));
     if (gloam.rod.visible) gloam.rod.rotation.z = Math.sin(T * 0.9) * 0.03;
     if (sameArea && d < 7 && (mode === 'play' || mode === 'chat')) {
       stayT += dt;
@@ -2336,7 +2451,7 @@ function frame(ms) {
     if (sameArea && d < 9 && !gloam.noticed && mode === 'play') { gloam.noticed = true; if (!away.saidHi) setTimeout(() => { if (!away.saidHi && T > gloam.bubbleUntil) say(gloam, lvl >= 2 ? '…oh. hm.' : '…', 1800); }, 300); }
   }
 
-  squirrelTick(dt); hollowTick(dt); followTick(dt);
+  squirrelTick(dt); hollowTick(dt); followTick(dt); benchTick(dt);
   if (wickBud && wickBud.appear > 0 && wickBud.appear < 1) wickBud.appear = Math.min(1, wickBud.appear + dt * 0.8);
   if (area !== 'in' && area !== 'hollow') {
     farTreeTick(dt);
