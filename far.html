@@ -1407,7 +1407,9 @@ function hollowTick(dt) {
   if (area !== 'hollow') return;
   const f = 1.3 + Math.sin(T * 9) * 0.2 + Math.sin(T * 23) * 0.12; hol.fire.emissiveIntensity = f; hol.light.intensity = 0.55 + f * 0.3;
   hol.flame.scale.set(0.3 + Math.sin(T * 13) * 0.03, 0.42 + Math.sin(T * 17) * 0.04, 1); hol.steam.position.y = 1.25 + (T * 0.3 % 0.3); hol.steam.material.opacity = 0.35 * (1 - (T * 0.3 % 0.3) / 0.3);
-  hol.starMat.emissiveIntensity = 1.1 + Math.sin(T * 2.3) * 0.3; hol.glow.material.opacity = Math.min(1, 0.4 + 0.1 * Math.sin(T * 1.1) + (9 - wick.y) * 0.06);
+  hol.starMat.emissiveIntensity = 1.1 + Math.sin(T * 2.3) * 0.3; // the warm glow at the top of the ladder is Wick up there; once he's come down for good, it goes out
+  const up = wickBud && wickBud.appear >= 1 ? 0 : Math.min(1, 0.4 + 0.1 * Math.sin(T * 1.1) + (9 - wick.y) * 0.06);
+  hol.glow.material.opacity += (up - hol.glow.material.opacity) * Math.min(1, dt * 2); hol.glow.visible = hol.glow.material.opacity > 0.01;
   for (const s of hol.stars) if (s.isGroup) s.rotation.z = Math.sin(T * 0.8 + s.position.x) * 0.05;
   // walk past one of Wick's things and your bud says what it notices (once a visit); that counts as having seen it
   if (mode === 'play' && !wick.busy && T > hol.remarkAt) for (const [k, c] of Object.entries(CLUES)) {
