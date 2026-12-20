@@ -1324,7 +1324,7 @@ function buildWickLight() {
 }
 function markSeen(k) {
   if (!WICK_CLUES.includes(k) || wick.seen.has(k)) return;
-  wick.seen.add(k); try { localStorage.setItem('bud.wickClues', JSON.stringify([...wick.seen])); } catch (e) { /* fine */ }
+  wick.seen.add(k); try { localStorage.setItem('bud.wickClues', JSON.stringify([...wick.seen])); } catch (e) { /* fine */ } saveStory();
 }
 function inspect(k) {
   const c = CLUES[k]; me.heading = Math.atan2(c.x - me.x, c.z - me.z);
@@ -1390,7 +1390,7 @@ function wickScene() {
     at += who === 'down' ? 2000 : who === 'up' ? 1600 : who === 'me' ? 2700 : 3700;
   }
   setTimeout(() => {
-    mode = 'play'; wick.busy = false; wick.met = true; me.look = null; try { localStorage.setItem('bud.wickMet', '1'); } catch (e) { /* fine */ }
+    mode = 'play'; wick.busy = false; wick.met = true; me.look = null; try { localStorage.setItem('bud.wickMet', '1'); } catch (e) { /* fine */ } saveStory();
     toast('Wick talked to you from the top of the ladder. You only ever saw his light.', 5200);
   }, at + 400);
 }
@@ -1540,7 +1540,7 @@ function turnRock(b) {
   else if (b.under === 'dust') { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: sparkTex, color: 0xFFE9A8, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); sp.scale.setScalar(0.5); at(sp, 0, 0.3, 0); rockDig.fx.push({ kind: 'twinkle', o: sp, t: 0 }); }
   setTimeout(() => {
     say(me, UNDER[b.under].line(), 3400); me.look = { x: b.x, z: b.z }; setTimeout(() => { me.look = null; }, 3000);
-    if (b.under === 'carving' && !carvingFound) { carvingFound = true; me.happyUntil = T + 2.5; S.play('sparkle', { gain: 0.5 }); try { localStorage.setItem(CARVED_KEY, '1'); } catch (e) { /* fine */ } setTimeout(() => { lookCarving(); toast(`Maybe ask ${away.met ? KEEPER : 'the keeper'} about it…`, 4200); }, 2600); }
+    if (b.under === 'carving' && !carvingFound) { carvingFound = true; me.happyUntil = T + 2.5; S.play('sparkle', { gain: 0.5 }); try { localStorage.setItem(CARVED_KEY, '1'); } catch (e) { /* fine */ } saveStory(); setTimeout(() => { lookCarving(); toast(`Maybe ask ${away.met ? KEEPER : 'the keeper'} about it…`, 4200); }, 2600); }
   }, 650);
 }
 // the underside of the rock, up close: a heart scratched in long ago, with "G + W" inside it, half grown over with lichen
@@ -1563,7 +1563,7 @@ function drawCarving() {
 function lookCarving() { const c = drawCarving(); c.className = 'mapView'; openLook(c, 'Scratched into the bottom of the rock a long, long time ago. Someone has been counting something next to it.'); }
 // what Gloam says the first time you bring it up (by talking to it after you've found the carving)
 function carvingTalk() {
-  carvingTold = true; try { localStorage.setItem(CARVED_KEY + 'Told', '1'); } catch (e) { /* fine */ }
+  carvingTold = true; try { localStorage.setItem(CARVED_KEY + 'Told', '1'); } catch (e) { /* fine */ } saveStory();
   const withWick = visit.on && wickBud;
   const lines = trip.reunited
     ? [['g', '…you turned over the rock. the one with the—', 3000], ['g', '…he carved that the summer the lamp was new. i told him it was vandalism.', 4200], withWick ? ['w', 'and then you went back and looked at it every single day.', 3800] : ['g', '…i went back and looked at it every day. don’t tell him.', 3800], withWick ? ['g', '…every other day.', 2600] : null]
@@ -1754,6 +1754,19 @@ function benchTick(dt) {
 const trip = { phase: null, reunited: false };   // phase: 'hear' (it's taking the news in), 'follow', 'scene', 'tea'
 try { trip.reunited = localStorage.getItem('bud.reunited') === '1'; } catch (e) { /* private mode */ }
 // /far?reunion=again forgets the reunion in this browser, so it can be watched again (you still count as having met Wick)
+// The story so far (Wick's clues, meeting him, the reunion, the carving) is kept on your own account, so it follows you
+// from device to device and everyone lives it for themselves. This browser's copy is folded in, and sent up if it knows more.
+const storyNow = () => ({ clues: [...wick.seen], met: wick.met, reunited: trip.reunited, carving: carvingFound, carvingTold });
+function saveStory(extra) { post({ do: 'story', story: storyNow(), ...extra }); }
+function syncStory(s) {
+  s = s || {}; const again = params.get('reunion') === 'again';
+  for (const k of s.clues || []) wick.seen.add(k);
+  wick.met = wick.met || !!s.met; if (!again) trip.reunited = trip.reunited || !!s.reunited;
+  carvingFound = carvingFound || !!s.carving; carvingTold = carvingTold || !!s.carvingTold;
+  const n = storyNow();
+  if (again) saveStory({ reset: 'reunion' });
+  else if (n.clues.length > (s.clues || []).length || ['met', 'reunited', 'carving', 'carvingTold'].some((k) => n[k] !== !!s[k])) saveStory();
+}
 if (params.get('reunion') === 'again') { trip.reunited = false; wick.met = true; try { localStorage.removeItem('bud.reunited'); localStorage.setItem('bud.wickMet', '1'); } catch (e) { /* fine */ } }
 // (both clear of the table, which pushes anyone walking within about 1.5 of its middle away)
 const WICK_SEAT = { x: 1.2, z: 0.3 }, GLOAM_SEAT = { x: -1.45, z: 0.6 };
@@ -1879,7 +1892,7 @@ function reunion() {
     ['me', '*sniff*… i’m not crying. you’re crying.', 3200],
   ], () => {
     trip.phase = 'tea'; trip.reunited = true; mode = 'play'; me.look = null; gloamAt.doing = 'tea';
-    try { localStorage.setItem('bud.reunited', '1'); } catch (e) { /* fine */ }
+    try { localStorage.setItem('bud.reunited', '1'); } catch (e) { /* fine */ } saveStory();
     gloam.goal = { ...GLOAM_SEAT }; gloam.faceTo = CLUES.mugs; wickBud.goal = { ...WICK_SEAT };
     toast(`${KEEPER} and Wick, together again. For one cup, anyway.`, 6000);
   });
@@ -2708,7 +2721,7 @@ S.onChange(() => S.ambient(!S.muted)); S.ambient(true);
     if (!res.ok) throw new Error(world.error || 'load failed');
   } catch (e) { console.error(e); showCenter('The ferry couldn’t make the crossing', 'Something went wrong on the way over. Try again in a moment.', 'Back to bud island', '/world'); return; }
   if (!world.bud) { showCenter('You’ll need a bud for this trip', 'Make your bud first, then catch the ferry from the dock.', 'Make my bud', '/'); return; }
-  away = world.away; shelf = world.shelf || []; myId = world.me && world.me.id; drawShelf();
+  away = world.away; shelf = world.shelf || []; myId = world.me && world.me.id; drawShelf(); syncStory(away.story);
   const fond = params.get('fond'); if (fond != null && /^\d+$/.test(fond)) { away.fond = Number(fond); away.level = fondLevel(away.fond); away.met = away.met || away.fond > 0; }   // preview only: nothing is saved
   buildTerrain(); buildDecor(); pickLoose(); buildSky(); buildDock(); buildLighthouse(away.level); buildRoom(); buildFarTree(); buildNote(); buildHollow(); buildSquirrels(); buildWickLight();
   buildFinds(away.taken); buildBirds();
