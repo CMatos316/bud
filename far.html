@@ -1482,6 +1482,8 @@ function endPeek() {
    that he sits at his table when you visit. Remembered in this browser, like meeting Wick. */
 const trip = { phase: null, reunited: false };   // phase: 'hear' (it's taking the news in), 'follow', 'scene', 'tea'
 try { trip.reunited = localStorage.getItem('bud.reunited') === '1'; } catch (e) { /* private mode */ }
+// /far?reunion=again forgets the reunion in this browser, so it can be watched again (you still count as having met Wick)
+if (params.get('reunion') === 'again') { trip.reunited = false; wick.met = true; try { localStorage.removeItem('bud.reunited'); localStorage.setItem('bud.wickMet', '1'); } catch (e) { /* fine */ } }
 // (both clear of the table, which pushes anyone walking within about 1.5 of its middle away)
 const WICK_SEAT = { x: 1.2, z: 0.3 }, GLOAM_SEAT = { x: -1.45, z: 0.6 };
 let wickBud = null;
