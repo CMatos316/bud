@@ -1472,10 +1472,11 @@ function hopOffSwing() {
    Look through it and the view zooms all the way across to the lighthouse: the lamp, and Gloam, if it's out. */
 let peek = false, peekFog = null;
 function startPeek() {
-  peek = true; walkTo = null; me.vx = me.vz = 0; me.heading = ftree.tele.yaw; $('scope').hidden = false; S.play('tick', { rate: 0.8 });
+  peek = true; note.peekAt = T; walkTo = null; me.vx = me.vz = 0; me.heading = ftree.tele.yaw; $('scope').hidden = false; S.play('tick', { rate: 0.8 });
   camera.fov = 12; camera.updateProjectionMatrix(); snapCam = true;
   if (scene.fog) { peekFog = [scene.fog.near, scene.fog.far]; scene.fog.near = 260; scene.fog.far = 700; }
   const showGloam = gloam && gloamAt.area === 'out'; if (gloam) gloam.root.visible = showGloam;
+  if (note.board) setTimeout(() => { if (peek) toast(pick(['there’s a note on the lighthouse… for wick!', 'gloam left a note up by the lamp!']), 3400); }, 3600);
   setTimeout(() => { if (peek) toast(showGloam && visit.on ? pick(['gloam AND wick, on the bench together…', 'aww. they’re sharing the bench!']) : showGloam ? pick(['…is that gloam?! hi gloam!', 'i can see gloam!']) : NIGHT > 0.5 ? 'i can see the lamp from here…' : 'it’s pointed right at the lighthouse!', 3000); }, 700);
 }
 function endPeek() {
@@ -1606,6 +1607,52 @@ function rockTick(dt) {
   // clear nights: now and then a star comes down
   if (NIGHT > 0.6 && WX.rain < 0.2 && WX.snow < 0.2 && WX.fog < 0.4 && T > rockDig.starAt) { if (rockDig.starAt) fallingStar(); rockDig.starAt = T + (rockDig.starN++ ? 40 + Math.random() * 50 : 12 + Math.random() * 10); }
 }
+
+/* ---------------- Gloam's notes ----------------
+   Once they've found each other again, Gloam knows Wick can see the lighthouse through his telescope. So a little
+   chalkboard hangs off the gallery rail, turned to face the Far Tree, with a new note on it every day. Look through
+   the telescope and it zooms in on it; up at the lamp you can read it too. */
+const NOTES = [
+  'kettle’s on.', 'the lamp’s lit. so you can find your way.', 'you left your scarf here. come and get it. (no rush.)',
+  '412 clouds today. counted them without you. it was worse.', 'stop waving. …wave once more.', 'supper. tuesday. bring the good jam.',
+  'goodnight, old star.', 'the bench misses you. (the bench.)', 'i saw you looking. hello.', 'don’t fall off any ladders. i mean it.',
+  'come over. or don’t. (come over.)', 'found a fallen star. saving it for you.', 'your tea is better. don’t tell anyone i said so.',
+  'the fog’s in. i’m still here.', 'you were right. about the thing. don’t gloat.',
+];
+const note = { board: null, at: null, text: '', angle: 0, peekAt: 0 };
+// the board itself, chalk on slate in a wooden frame, as it's drawn on the board and in the close-up
+function drawNote(text, w = 512, h = 288) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'), k = w / 512;
+  g.fillStyle = '#8A5A35'; g.fillRect(0, 0, w, h); g.fillStyle = '#2F3B3A'; g.fillRect(18 * k, 18 * k, w - 36 * k, h - 36 * k);
+  g.fillStyle = 'rgba(255,255,255,.04)'; for (let i = 0; i < 40; i++) g.fillRect(18 * k + Math.random() * (w - 60 * k), 18 * k + Math.random() * (h - 60 * k), 30 * k, 3 * k);
+  g.fillStyle = '#F4F1E8'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  // wrap it to fit, as big as will go
+  let size = 52 * k, lines;
+  for (;;) {
+    g.font = `600 ${size}px Fredoka, ui-rounded, system-ui, sans-serif`; lines = []; let cur = '';
+    for (const word of text.split(' ')) { const t = cur ? cur + ' ' + word : word; if (g.measureText(t).width > w - 80 * k && cur) { lines.push(cur); cur = word; } else cur = t; }
+    lines.push(cur); if (lines.length * size * 1.15 < h - 110 * k || size < 24 * k) break; size -= 4 * k;
+  }
+  const top = (h - 40 * k - lines.length * size * 1.15) / 2 + size * 0.6;
+  lines.forEach((l, i) => g.fillText(l, w / 2, top + i * size * 1.15));
+  g.font = `600 ${30 * k}px Fredoka, ui-rounded, system-ui, sans-serif`; g.textAlign = 'right'; g.fillText('— G', w - 44 * k, h - 46 * k);
+  g.fillStyle = '#E9A3A3'; g.beginPath(); const hx = 56 * k, hy = h - 50 * k, s = 13 * k;   // a little chalk heart in the corner
+  g.moveTo(hx, hy + s); g.bezierCurveTo(hx - s * 2, hy - s * 0.2, hx - s * 0.7, hy - s * 1.6, hx, hy - s * 0.5); g.bezierCurveTo(hx + s * 0.7, hy - s * 1.6, hx + s * 2, hy - s * 0.2, hx, hy + s); g.fill();
+  return c;
+}
+function buildNote() {
+  if (!trip.reunited || note.board) return;
+  note.text = NOTES[Math.floor(seededRng('note:' + DAY)() * NOTES.length)];
+  const t = ftree.tele.front, a = Math.atan2(t.x - LH.x, t.z - LH.z); note.angle = a;
+  const gy = HILL + 0.5 + TOWER_H, R = 4.3, g = new THREE.Group();
+  g.position.set(LH.x + Math.sin(a) * R, gy + 0.3, LH.z + Math.cos(a) * R); g.rotation.y = a; g.rotation.x = 0.05;
+  const tex = new THREE.CanvasTexture(drawNote(note.text)); tex.encoding = THREE.sRGBEncoding;
+  const face = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 1.35), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9, emissive: toLinear('#FFFFFF'), emissiveMap: tex, emissiveIntensity: 0.25 + NIGHT * 0.35 }));
+  face.position.z = 0.03; g.add(face, box(2.44, 1.39, 0.05, M('#6B4630'), 0, 0, 0));
+  for (const sx of [-0.9, 0.9]) { const rope = cyl(0.012, 0.012, 0.8, 4, M('#E8DCC0'), sx, 0.95, -0.22); rope.rotation.x = -0.55; g.add(rope); }
+  out.add(g); note.board = g; note.at = g.position.clone();
+}
+function readNote() { const c = drawNote(note.text, 1024, 576); c.className = 'mapView'; openLook(c, `${KEEPER} hung this off the rail, facing the Far Tree. It says something different every day.`); }
 
 /* ---------------- the bench ----------------
    Sit on it and look out over the clouds. Some days Gloam is already sitting there (it scoots over, grumbling),
@@ -1868,7 +1915,7 @@ async function sellToWick(kind, btn) {
   toast(`${FINDS[kind].icon} Sold. +${r.got} Glow (you have ✨ ${away.glow}).`, 3200);
   openSell();
 }
-function talkWick() { me.heading = Math.atan2(wickBud.x - me.x, wickBud.z - me.z); wickBud.happyUntil = T + 2; say(wickBud, visit.on ? pick(['hello, small one! come to see us?', 'isn’t he lovely when he’s pretending to be cross?', 'i came for the view. …and the company.', 'shh. he’s nearly smiling.']) : trip.phase === 'tea' ? pick(['he came. he actually came.', 'shh. he’s pretending not to enjoy the tea.', 'thank you, small one.']) : pick(WICK_TALK), 3800); }
+function talkWick() { me.heading = Math.atan2(wickBud.x - me.x, wickBud.z - me.z); wickBud.happyUntil = T + 2; say(wickBud, visit.on ? pick(['hello, small one! come to see us?', 'isn’t he lovely when he’s pretending to be cross?', 'i came for the view. …and the company.', 'shh. he’s nearly smiling.']) : trip.phase === 'tea' ? pick(['he came. he actually came.', 'shh. he’s pretending not to enjoy the tea.', 'thank you, small one.']) : note.board && Math.random() < 0.5 ? pick(['did you see his note today? …i read it three times.', 'he thinks i only check the board in the mornings. i check it all day.', `“${note.text}” …that old softie.`]) : pick(WICK_TALK), 3800); }
 
 /* travelling through the stones: they light one after another, your bud hops, and with a flash you're at the other ring */
 let beenTree = false;
@@ -2261,6 +2308,7 @@ function talk() {
       const today = finds.filter((f) => f.taken).map((f) => f.kind);
       if (today.includes('fossil')) pool.push(...LINES.fossil, ...LINES.fossil); if (today.includes('star')) pool.push(...LINES.star, ...LINES.star);
     }
+    if (note.board) pool.push('…don’t read my notes. they’re not for you.', '…he reads them every morning. through that silly telescope.');
     if (trip.reunited && trip.phase !== 'tea') pool.push('…he came over for supper. tuesday. don’t make it weird.', 'the old fool waves every night now. …i wave back. tell no one.');
     line = pick(pool.filter((l) => l !== lastGloamLine));
   }
@@ -2371,7 +2419,7 @@ function goDown() { S.play('tick', { rate: 1.3 }); setTimeout(() => S.play('tick
 function findAction() {
   if (mode !== 'play') return null;
   const near = (x, z, d) => Math.hypot(me.x - x, me.z - z) < d;
-  if (area === 'top') return { label: 'Climb back down', run: goDown };
+  if (area === 'top') return note.board && Math.abs(angleTo(topAngle, note.angle)) < 0.55 ? { label: 'Read Gloam’s note', run: readNote } : { label: 'Climb back down', run: goDown };
   // by the shelf, the shelf comes first unless the keeper is nearer (it often sits close by)
   if (area === 'in' && near(SHELF.x, SHELF.z, 1.5) && !(gloam && gloamAt.area === 'in' && Math.hypot(me.x - gloam.x, me.z - gloam.z) < Math.hypot(me.x - SHELF.x, me.z - SHELF.z))) return { label: `Look at ${away.met ? KEEPER + '’s' : 'the'} shelf`, run: openShelf };
   // the bench: sit down (next to Gloam, if it's there), or get up; with Wick over, talk to whichever of them is nearer
@@ -2512,6 +2560,10 @@ function aimCamera(dt) {
   if (peek) {
     // through the telescope: from its front lens, all the way across to the lighthouse
     wantPos.copy(ftree.tele.front); wantLook.set(LH.x, HILL + 5.5, LH.z + 2);
+    if (note.board && T - note.peekAt > 1.8) {   // …then in close on Gloam's note
+      const u = smooth01(clamp((T - note.peekAt - 1.8) / 1.6, 0, 1)); wantLook.lerp(note.at, u);
+      const fov = lerp(12, 3.2, u); if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
+    }
   } else if (area === 'in' || area === 'hollow') {
     const R = area === 'in' ? RR : HR, Y = (area === 'in' ? ROOM_Y : HOL_Y) + (area === 'in' ? 0.9 : 1.3);
     const d = Math.max(16.5, (R + 1.1) / (Math.tan(camera.fov * Math.PI / 360) * camera.aspect));
@@ -2655,7 +2707,7 @@ S.onChange(() => S.ambient(!S.muted)); S.ambient(true);
   if (!world.bud) { showCenter('You’ll need a bud for this trip', 'Make your bud first, then catch the ferry from the dock.', 'Make my bud', '/'); return; }
   away = world.away; shelf = world.shelf || []; myId = world.me && world.me.id; drawShelf();
   const fond = params.get('fond'); if (fond != null && /^\d+$/.test(fond)) { away.fond = Number(fond); away.level = fondLevel(away.fond); away.met = away.met || away.fond > 0; }   // preview only: nothing is saved
-  buildTerrain(); buildDecor(); pickLoose(); buildSky(); buildDock(); buildLighthouse(away.level); buildRoom(); buildFarTree(); buildHollow(); buildSquirrels(); buildWickLight();
+  buildTerrain(); buildDecor(); pickLoose(); buildSky(); buildDock(); buildLighthouse(away.level); buildRoom(); buildFarTree(); buildNote(); buildHollow(); buildSquirrels(); buildWickLight();
   buildFinds(away.taken); buildBirds();
   me = await makeBud(world.bud);
   await makeGloam(); await makeWickBud();
