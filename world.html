@@ -2891,6 +2891,7 @@ function islandTick(dt) {
   const inside = {};
   for (const b of buds) {
     if (!b.indoors) continue;
+    if (b.sleeping && !b.agent) { b.indoorSlot = inside[b.indoors] = (inside[b.indoors] ?? -1) + 1; continue; }   // (in bed for the night: see bedtime)
     const want = homeIdOf(b);
     if (want !== b.indoors || (ferry.stage && ferry.bud === b)) { leaveHome(b); continue; }     // off out again (or round to someone else's)
     if (!b.gameHidden && !game) { b.gameHidden = true; b.root.visible = false; }                   // (a game ended and showed everyone: back in you go)
@@ -3534,7 +3535,7 @@ const COARSE = matchMedia('(pointer: coarse)').matches;
 const walkBtn = document.getElementById('walkBtn'), walkDone = document.getElementById('walkDone'), jumpBtn = document.getElementById('jumpBtn');
 const stickEl = { move: document.getElementById('moveStick'), look: document.getElementById('lookStick') };
 const DRIVE_KEYS = { KeyW: [0, -1], ArrowUp: [0, -1], KeyS: [0, 1], ArrowDown: [0, 1], KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0] };
-const canDrive = (b) => b && b.placed && !b.gameHidden && !game && !photo && !composing && !ferry.stage && !['drop', 'board', 'dine'].includes(b.state);
+const canDrive = (b) => b && b.placed && (!b.gameHidden || b.sleeping) && !game && !photo && !composing && !ferry.stage && !['drop', 'board', 'dine'].includes(b.state);
 function restSticks() {
   // where the thumbsticks wait: down in the bottom corners
   const y = innerHeight - 110;
@@ -3555,6 +3556,8 @@ function pauseJob(b) {
 function startDrive() {
   const b = myBud();
   if (!canDrive(b)) return;
+  if (b.sleeping) { wakeUp(b, true); say(b, pick(['huh? oh, hi!', '*yawn* ok, ok…', 'a night walk?']), 1500); }
+  b.goingBed = 0;
   closeCard();
   if (b.state === 'act') endActivity(b);
   pauseJob(b);
@@ -5871,7 +5874,7 @@ function siteTick() {
 // Every so often, work out what the town needs and give out the jobs: a bud keeps its job while it's still
 // needed, and the rest are handed out to those who'd like them, then to whoever's free.
 function planJobs() {
-  const pool = buds.filter((b) => b.placed && !b.gameHidden && !b.data.away), n = pool.length;
+  const pool = buds.filter((b) => b.placed && !b.gameHidden && !b.data.away && !b.sleeping && !b.goingBed), n = pool.length;
   const night = NIGHT > 0.5, storm = wx.storm > 0.4 || wx.rain > 0.85, left = snowLeft();   // (in a downpour everyone takes cover)
   const need = [];
   if (left > 4 || (wx.cover > 0.3 && wx.snow > 0.3 && jobs.snow)) need.push(['shovel', clamp(Math.ceil(left / 60) + (wx.snow > 0.3 ? 1 : 0), 1, night ? 2 : 4)]);
@@ -6116,7 +6119,8 @@ function jobsTick(dt) {
     if (b.rig) { b.rig.g.visible = !!working; b.rig.carry.visible = !!b.rig.loadKind && (b.state === 'walk' || b.state === 'act' || b.state === 'idle') && !!b.job; if (!b.job && b.rig.loadKind && !b.driven) carryLoad(b, null); }
     if (!tags || b.agent) continue;
     let doing = '';
-    if (b.state === 'act' && b.act && b.act.soup) doing = '🥣 having soup';
+    if (b.sleeping) doing = '💤 asleep';
+    else if (b.state === 'act' && b.act && b.act.soup) doing = '🥣 having soup';
     else if (working || (b.job && b.state === 'idle')) {
       doing = JOB_TAGS[b.job];
       if (b.job === 'build') doing = b.jw && b.jw.site && b.jw.site.name ? `🔨 building ${b.jw.site.name}’s house` : b.state === 'act' && b.act && b.act.saw ? '🪚 sawing planks' : '🔨 fixing up homes';
@@ -6615,6 +6619,50 @@ function snowballTarget(b) {
   return best;
 }
 
+
+/* ---------------- bedtime ----------------
+   Buds keep a day: each has its own bedtime (most between half nine and half eleven at night, a few night owls up past
+   midnight) and wakes between half six and eight. At bedtime a bud stops what it's doing, says goodnight, walks home
+   and goes in; its name floats over the roof with a 💤. In the morning it comes out with a stretch. (Buds the living
+   island moves have their own nights, so this is for the others; and the bud you're walking stays up with you.) */
+function bedHours(b) {
+  const r = seeded('bed:' + b.data.id)(), owl = r > 0.86;
+  return { bed: owl ? 24 + (r - 0.86) / 0.14 * 1.5 : 21.5 + r / 0.86 * 2, wake: 30.5 + seeded('wake:' + b.data.id)() * 1.5 };   // (hours past noon the day before: 24 is midnight)
+}
+const sleepyNow = (b) => { const h = localHour(), hh = h < 12 ? h + 24 : h, { bed, wake } = b.bed || (b.bed = bedHours(b)); return hh >= bed && hh < wake; };
+let bedAt = 0, bedFirst = true;
+function goToBed(b, now) {
+  const id = b.data.id, h = TOWN && TOWN.homes.find((x) => x.id === id && !x.gone), u = h && town.homes.get(id);
+  if (!h || !u) return false;
+  const tuck = () => {
+    b.x = h.lane.x0; b.z = h.lane.z0; b.sleeping = true; b.goingBed = 0; b.job = null; b.jw = null;
+    if (b.state === 'act') endActivity(b);
+    b.indoors = id; b.gameHidden = true; b.root.visible = false; if (b.bubble) b.bubble.hidden = true; b.state = 'idle';
+    if (b.rig) { holdTool(b, null); carryLoad(b, null); }
+    if (!now) { u.bounce = 0.6; S.play('pop', { gain: 0.2 * near(b), rate: 0.75 }); }
+  };
+  if (now) { tuck(); return true; }
+  if (b.state === 'act') endActivity(b, 0.2);
+  b.goingBed = T; b.rush = false; say(b, pick(['*yawn*', 'night night!', 'bedtime…', 'so sleepy…', 'see you tomorrow!']), 1600);
+  setTimeout(() => { if (b.goingBed && !b.driven) goThenDo(b, { x: h.lane.x0, z: h.lane.z0 }, tuck); }, 900);
+  return true;
+}
+function wakeUp(b, quiet) {
+  if (!b.sleeping) return;
+  b.sleeping = false; leaveHome(b);
+  if (!quiet) { b.syv -= 0.12; b.happyUntil = T + 1.5; setTimeout(() => say(b, pick(['*stretch* good morning!', 'morning!', 'what a sleep!', 'rise and shine!']), 1600), 300); }
+}
+function bedtimeTick() {
+  if (T < bedAt || !TOWN || !town.group || dinner.stage) return; bedAt = T + 2;
+  for (const b of buds) {
+    if (!b.placed || b.agent || b.driven || b.state === 'drop' || b.state === 'board' || b.state === 'dine' || (ferry.stage && ferry.bud === b)) continue;
+    const sleepy = sleepyNow(b);
+    if (sleepy && !b.sleeping && !b.indoors && !(b.goingBed && T - b.goingBed < 40) && !b.held && !b.pose && !b.gamePiece) goToBed(b, bedFirst);
+    else if (!sleepy && b.sleeping) wakeUp(b, bedFirst);
+  }
+  bedFirst = false;
+}
+
 /* ---------------- loop ---------------- */
 let T = 0, last = performance.now();
 function frame(now) {
@@ -6631,6 +6679,7 @@ function frame(now) {
   townTick(dt);
   jobsTick(dt);
   playTick(dt);
+  bedtimeTick();
   updateFriendTree();
   for (const c of clouds) {
     c.a += c.sp * dt * (1 + wx.wind * 3);

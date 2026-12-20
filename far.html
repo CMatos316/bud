@@ -1867,6 +1867,7 @@ function steer(dt) {
     else { const p = { x: me.x + me.fly.vx * dt, z: me.z + me.fly.vz * dt }; pushOut(treeObstacles, p, 0.62); if (walkable(p.x, p.z)) { me.x = p.x; me.z = p.z; } else me.fly = null; me.moving = 0; return; }
   }
   const inp = inputVec();
+  if (skate.on) { skateSteer(dt, inp); return; }
   let vx = 0, vz = 0;
   if (mode === 'play' && area !== 'top') {
     // forward is wherever the view is looking
@@ -1900,6 +1901,32 @@ function steer(dt) {
     else { me.vx = me.vz = 0; walkTo = null; }
     if (sp > 0.6) { me.heading += angleTo(me.heading, Math.atan2(me.vx, me.vz)) * Math.min(1, dt * 11); if (!moved) firstMove(); }
   }
+}
+/* Skating on the frozen lagoon, the same as on the island's pond: hardly any grip, so you glide and drift on, the
+   bank bounces you back in, and Space twirls you. */
+const skate = { on: false, spin: 0 }, ICE_Y = -0.28;
+function skateOn() {
+  const a = Math.atan2(me.z - LAG.z, me.x - LAG.x), r = LAG.r * 0.5;
+  skate.on = true; walkTo = null; me.x = LAG.x + Math.cos(a) * LAG.r * 0.78; me.z = LAG.z + Math.sin(a) * LAG.r * 0.78;
+  me.vx = (LAG.x + Math.cos(a) * r - me.x) * 1.2; me.vz = (LAG.z + Math.sin(a) * r - me.z) * 1.2;
+  say(me, pick(['wheee, ice!', 'skating time!', 'look, no feet!']), 1400); S.play('boing', { gain: 0.35 });
+}
+function skateOff() {
+  const a = Math.atan2(me.z - LAG.z, me.x - LAG.x);
+  skate.on = false; me.vx = me.vz = 0; me.x = LAG.x + Math.cos(a) * (LAG.r * 0.9 + 0.9); me.z = LAG.z + Math.sin(a) * (LAG.r * 0.9 + 0.9);
+  if (!walkable(me.x, me.z)) { me.x = LAG.x - LAG.r - 1; me.z = LAG.z; }
+  me.vy = 4; S.play('pop', { gain: 0.3 });
+}
+function skateSteer(dt, inp) {
+  if (area !== 'out' || mode !== 'play') { if (area !== 'out') skate.on = false; me.vx = me.vz = 0; return; }
+  const cy = Math.cos(camYaw), sy = Math.sin(camYaw), go = inp.d > 0.08;
+  const vx = go ? (inp.x * cy + inp.y * sy) * SPEED * 1.3 : 0, vz = go ? (-inp.x * sy + inp.y * cy) * SPEED * 1.3 : 0, a = Math.min(1, dt * (go ? 1.4 : 0.25));
+  me.vx += (vx - me.vx) * a; me.vz += (vz - me.vz) * a; me.x += me.vx * dt; me.z += me.vz * dt;
+  const sp = Math.hypot(me.vx, me.vz); me.moving = 0;
+  if (skate.spin > 0) { skate.spin -= dt; me.heading += dt * 11; } else if (sp > 0.3) me.heading += angleTo(me.heading, Math.atan2(me.vx, me.vz)) * Math.min(1, dt * 5);
+  const ang = Math.atan2(me.z - LAG.z, me.x - LAG.x), e = LAG.r * 0.82, r = Math.hypot(me.x - LAG.x, me.z - LAG.z);
+  if (r > e) { const nx = Math.cos(ang), nz = Math.sin(ang), out = me.vx * nx + me.vz * nz; me.x = LAG.x + nx * e; me.z = LAG.z + nz * e; if (out > 0) { me.vx -= 1.6 * out * nx; me.vz -= 1.6 * out * nz; if (out > 1.2) S.play('tick', { gain: 0.3, rate: 1.6 }); } }
+  if (go && !moved) firstMove();
 }
 function firstMove() { moved = true; $('hint').classList.add('gone'); }
 
@@ -2113,6 +2140,9 @@ function findAction() {
     if (away.pages.includes(LETTER) && !away.letter) return { label: 'Give Gloam the letter', run: giveLetter };
     return { label: `Talk to ${away.met ? KEEPER : 'the keeper'}`, run: talk };
   }
+  // the lagoon, frozen over in the snow: skate on it (see skateSteer)
+  if (skate.on) return Math.hypot(me.x - LAG.x, me.z - LAG.z) > LAG.r * 0.6 ? { label: 'Step off the ice', run: skateOff } : { label: 'Twirl', run: () => { skate.spin = 1.1; S.play('boing', { gain: 0.3, rate: 1.4 }); if (Math.random() < 0.5) say(me, pick(['wheee!', 'twirl!', 'look at me go!']), 1200); } };
+  if (area === 'out' && SNOW && Math.hypot(me.x - LAG.x, me.z - LAG.z) < LAG.r * 0.9 + 1.5) return { label: 'Skate on the ice', run: skateOn };
   // where several things are in reach, the nearest one (for its size) wins
   let near1 = null, nd = 1;
   const offer = (x, z, reach, act) => { const d = Math.hypot(me.x - x, me.z - z) / reach; if (d < nd) { nd = d; near1 = act; } };
@@ -2276,7 +2306,7 @@ function frame(ms) {
   const t = ms / 1000, dt = Math.min(0.05, t - last || 0.016); last = t; T += dt;
   if (!me) { renderer.render(scene, camera); return; }
   if (cut) runCut(dt); else steer(dt);
-  const gy = cut ? cut.gy : ride.on ? ride.y : floorY(me.x, me.z);
+  const gy = cut ? cut.gy : ride.on ? ride.y : skate.on ? ICE_Y : floorY(me.x, me.z);
   placeBud(me, dt, gy);
 
   // the ferry bobs at its mooring
