@@ -2905,6 +2905,7 @@ function startActivity(bud) {
   const weights = ACTS.map((k) => {
     if (k === 'fire') return NIGHT > 0.5 ? 6 * (1 - wx.rain * 0.6) : 0;
     if (k === 'koi') return pond.group && pond.group.visible ? (pond.frozen ? (NIGHT > 0.5 ? 0.6 : 2.2) : NIGHT > 0.5 ? 0.4 : 1.2) : 0;
+    if (k === 'nap' && bud.data.isMe) return 0;   // your bud stays awake while you're here
     if (k === 'shelter') return wx.rain > 0.3 && !bud.leafy ? 6 * wx.rain : 0;   // buds without a leaf look for cover
     if (k === 'snowbud') return wx.cover > 0.5 && wx.rain < 0.2 ? 1.6 : 0;
     if (k === 'snowball') return wx.cover > 0.5 && wx.rain < 0.2 && NIGHT < 0.5 ? 2.2 : 0;   // a snowball fight, with whoever's nearby
@@ -6624,7 +6625,7 @@ function snowballTarget(b) {
    Buds keep a day: each has its own bedtime (most between half nine and half eleven at night, a few night owls up past
    midnight) and wakes between half six and eight. At bedtime a bud stops what it's doing, says goodnight, walks home
    and goes in; its name floats over the roof with a 💤. In the morning it comes out with a stretch. (Buds the living
-   island moves have their own nights, so this is for the others; and the bud you're walking stays up with you.) */
+   island moves have their own nights, so this is for the others; and your own bud stays up whenever you're here.) */
 function bedHours(b) {
   const r = seeded('bed:' + b.data.id)(), owl = r > 0.86;
   return { bed: owl ? 24 + (r - 0.86) / 0.14 * 1.5 : 21.5 + r / 0.86 * 2, wake: 30.5 + seeded('wake:' + b.data.id)() * 1.5 };   // (hours past noon the day before: 24 is midnight)
@@ -6655,6 +6656,7 @@ function wakeUp(b, quiet) {
 function bedtimeTick() {
   if (T < bedAt || !TOWN || !town.group || dinner.stage) return; bedAt = T + 2;
   for (const b of buds) {
+    if (b.data.isMe) { if (b.sleeping) wakeUp(b, bedFirst); b.goingBed = 0; continue; }   // you're here, so your bud's up with you
     if (!b.placed || b.agent || b.driven || b.state === 'drop' || b.state === 'board' || b.state === 'dine' || (ferry.stage && ferry.bud === b)) continue;
     const sleepy = sleepyNow(b);
     if (sleepy && !b.sleeping && !b.indoors && !(b.goingBed && T - b.goingBed < 40) && !b.held && !b.pose && !b.gamePiece) goToBed(b, bedFirst);
