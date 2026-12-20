@@ -23,6 +23,7 @@ import { allSheets } from '../lib/sheet.js';
 import { agentsView, whisper, homeLife, islandStatus, islandSummary } from '../lib/agents.js';
 import { blankBuds } from '../lib/run.js';
 import { waitUntil } from '@vercel/functions';
+import { choresView, choreDone } from '../lib/chores.js';
 
 const json = (data, status = 200) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } });
 const MAX_BUDS = 200;
@@ -41,7 +42,7 @@ export async function GET(request) {
     // what the buds have been doing so far, read back from the record (read-only)
     // (?run= a run's id, 'before' or 'all'; with none, the run that is going or last went. &day= one island day of it.)
     if (new URL(request.url).searchParams.get('island') === 'summary') { const sp = new URL(request.url).searchParams; return new Response(JSON.stringify(await islandSummary(String(sp.get('run') || '').slice(0, 40) || 'now', /^\d{1,2}$/.test(sp.get('day') || '') ? Number(sp.get('day')) : null), null, 2), { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } }); }
-    if (new URL(request.url).searchParams.get('island') === '1') return json({ island: await agentsView(me) });
+    if (new URL(request.url).searchParams.get('island') === '1') { const [island, chores] = await Promise.all([agentsView(me), choresView().catch(() => null)]); return json({ island, chores }); }
     // each bud asks its own person for the "who am I?" chat, once (lib/whoinvite.js): a look first, then &send=1
     if (new URL(request.url).searchParams.get('invite') === 'whoami') { const r = await whoInvite(me, { send: new URL(request.url).searchParams.get('send') === '1' }); return new Response(JSON.stringify(r, null, 2), { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } }); }
     // a one-off hello from Bud to the server (lib/greeting.js)
@@ -212,6 +213,8 @@ export async function GET(request) {
       // the living island (lib/agents.js): where each bud is, what it just did and said, and what just happened
       island: islandNow,
       town,
+      // the town's chores done today by people walking their buds (lib/chores.js): the woodpile, the pot, who helped
+      chores: await choresView().catch(() => null),
       // the friendship tree: which buds are friends (as bud ids; the island shows bud names), newest last
       friendships: allFriends.docs.map((f) => ({ a: f.get('members')[0], b: f.get('members')[1], since: f.get('since')?.toMillis() ?? 0 }))
         .filter((f) => budNames.has(f.a) && budNames.has(f.b)).sort((x, y) => x.since - y.since),
@@ -257,6 +260,11 @@ export async function POST(request) {
       const r = body.away.do === 'say' ? await gloamTalk(session.id, body.away) : body.away.do === 'forget' ? await gloamForget(session.id) : body.away.do === 'toast' ? await dinnerToast(session.id, body.away.text) : await awayAct(session.id, body.away);
       return json(r, r.status || 200);
     } catch (err) { console.error('away failed:', err); return json({ error: 'could not save that' }, 500); }
+  }
+  // a chore done while walking your own bud on the island (lib/chores.js)
+  if (body?.chore) {
+    try { const r = await choreDone(session.id, session.name, body.chore); return json(r, r.status || 200); }
+    catch (err) { console.error('chore failed:', err); return json({ error: 'could not save that' }, 500); }
   }
   // your bud's voice: how high or low its blub-blub is, -2 to 2
   if (body && 'voice' in body) {
