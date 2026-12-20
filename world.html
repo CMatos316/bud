@@ -221,6 +221,7 @@ body.driving .sail { bottom: calc(150px + env(safe-area-inset-bottom, 0px)); }
 .bnote .btn { justify-self: start; }
 .stock { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; }
 .stock .slot { display: grid; justify-items: center; gap: 2px; padding: 10px 6px; border-radius: 12px; background: rgba(127,127,160,.12); }
+.stock .btn { padding: 4px 10px; font-size: 12.5px; margin-top: 4px; min-height: 0; }
 .stock .ic { font-size: 24px; } .stock .nm { font-size: 13px; text-transform: capitalize; } .stock .ct { font-size: 12px; color: var(--muted); }
 .vstick { position: fixed; z-index: 3; width: 112px; height: 112px; margin: -56px 0 0 -56px; border-radius: 50%; border: 2px solid rgba(255,255,255,.75);
   background: rgba(255,255,255,.16); pointer-events: none; transition: opacity .2s; opacity: .55; }
@@ -2883,7 +2884,7 @@ function drawBuildings() {
   const SQR = TOWN.squareR || 4, lamps = Math.min(3, built.lamp || 0) + (doing.includes('lamp') ? 1 : 0);
   for (let i = 0; i < Math.min(3, lamps); i++) { const a = -0.6 + i * 2.1, x = Math.cos(a) * (SQR + 0.5), z = Math.sin(a) * (SQR + 0.5), done = i < (built.lamp || 0); at(x, z, 0, (b) => { b.add(TBOX(0.1, done ? 1.9 : 1.0, 0.1, dark, 0, done ? 0.95 : 0.5, 0)); if (done) { const l = new THREE.Mesh(new THREE.SphereGeometry(0.2, 10, 8), new THREE.MeshBasicMaterial({ color: 0xFFE9A8 })); l.position.y = 2.0; b.add(l); } }, 0.3); }
 }
-async function refreshIsland() { try { const r = await fetch('/api/world?island=1', { credentials: 'same-origin', cache: 'no-store' }); if (r.ok) { const j = await r.json(); setIsland(j.island); if (j.chores) applyChores(j.chores); } } catch (e) { /* next time */ } }
+async function refreshIsland() { try { const r = await fetch('/api/world?island=1', { credentials: 'same-origin', cache: 'no-store' }); if (r.ok) { const j = await r.json(); setIsland(j.island); if (j.chores) applyChores(j.chores); if (j.storeAsks) PLAY.waiting = j.storeAsks; } } catch (e) { /* next time */ } }
 // now and then one of them says its line out loud
 function islandTick(dt) {
   if (!island || dinner.stage) return;
@@ -6179,12 +6180,12 @@ function findPlayAction(b) {
     if (jobs.pile && dist(b, jobs.pile) < 2.3) return { label: 'Stack the log on the woodpile', run: () => dropLoad(b, null) };
   }
   if ((L === 'fish' || L === 'berries') && jobs.pot && dist(b, jobs.pot) < 2.1) return { label: L === 'fish' ? 'Put the fish in the pot' : 'Tip the berries in the pot', run: () => dropLoad(b, null) };
-  if (L === 'log' && storehouseAt() && dist(b, storehouseAt()) < 2.4) return { label: 'Look in the storehouse', run: openStorehouse };
+  if (L && storehouseAt() && dist(b, storehouseAt()) < 2.4) return { label: `Put the ${L === 'log' ? 'log' : L} in the storehouse`, run: openStorehouse };
   if (L) return null;
   // places
   if (town.board && dist(b, town.board) < 2.2) return { label: 'Read the notice board', run: openBoard };
   if (town.boat && town.group && town.group.visible && !dinner.stage && !ferry.stage && dist(b, town.boat) < 2.6) return { label: 'Sail to Lighthouse Rock', run: boardFerry };
-  const sh = storehouseAt(); if (sh && dist(b, sh) < 2.4) return { label: 'Look in the storehouse', run: openStorehouse };
+  const sh = storehouseAt(); if (sh && dist(b, sh) < 2.4) return { label: 'Open the storehouse', run: openStorehouse };
   if (TOWN) for (const h of TOWN.homes) {
     if (h.gone || Math.hypot(h.lane.x0 - b.x, h.lane.z0 - b.z) > 1.5) continue;
     const u = town.homes.get(h.id); if (!u || u.site) continue;
@@ -6437,29 +6438,73 @@ function taskProgress(chore, o) {
 function flashHint(text) { hint.textContent = text; hint.classList.remove('gone'); clearTimeout(drive.hintT); drive.hintT = setTimeout(hideHint, 5000); }
 
 /* --- the storehouse --- */
+// What's in it, and your bud's bag: the island's own numbers, plus what you've asked since its last turn (the island
+// takes those up at its next turn: lib/storeAsks.js), so a take or a put shows straight away.
+const CARRY_GOOD = { log: 'wood', fish: 'fish', berries: 'berries' };
+function storeNow() {
+  const shelf = { ...((island && island.shelf) || {}) }, me = island && island.agents && myBud() && island.agents[myBud().data.id];
+  const bag = me ? { ...(me.bag || {}) } : null;
+  for (const a of PLAY.waiting || []) {
+    if (a.dir === 'put') { shelf[a.kind] = (shelf[a.kind] || 0) + 1; if (a.from === 'bag' && bag) bag[a.kind] = Math.max(0, (bag[a.kind] || 0) - 1); }
+    else { shelf[a.kind] = Math.max(0, (shelf[a.kind] || 0) - 1); if (bag) bag[a.kind] = (bag[a.kind] || 0) + 1; }
+  }
+  return { shelf, bag, max: (island && island.shelfMax) || 0, chest: me ? me.chest : 0 };
+}
+const total = (o) => Object.values(o || {}).reduce((a, v) => a + (v > 0 ? v : 0), 0);
+let storeBusy = false;
+async function storeAsk(ask) {
+  if (storeBusy) return; storeBusy = true;
+  try {
+    const r = await api('POST', '/api/world', { store: ask });
+    PLAY.waiting = r.waiting || PLAY.waiting;
+    const b = drive.bud;
+    if (ask.from === 'carry' && b) { PLAY.load = null; carryLoad(b, null); }
+    if (b) { b.syv -= 0.08; say(b, ask.dir === 'take' ? pick(['into the bag!', 'just what I needed', 'thank you, store!']) : pick(['for everyone!', 'in it goes!', 'stocked up!']), 1300); }
+    S.play('pop', { gain: 0.5, rate: ask.dir === 'take' ? 1.1 : 0.85 });
+    saveChoreTask('store');
+  } catch (e) { flashHint(`That didn’t work: ${e.message}.`); }
+  storeBusy = false;
+  if (!card.hidden && card.dataset.play === 'store') openStorehouse();
+}
 function openStorehouse() {
   if (photo || game) return;
-  closeComposer(); closeCard(); card.dataset.play = 'store';
-  const shelf = (island && island.shelf) || {}, max = (island && island.shelfMax) || 0, n = Object.values(shelf).reduce((a, v) => a + (v || 0), 0);
+  const keep = !card.hidden && card.dataset.play === 'store' ? card.scrollTop : 0;
+  if (card.hidden || card.dataset.play !== 'store') { closeComposer(); closeCard(); }
+  card.dataset.play = 'store';
+  const { shelf, bag, max, chest } = storeNow(), n = total(shelf), room = !bag || total(bag) < 10;
   document.getElementById('cardName').textContent = 'The storehouse';
   document.getElementById('cardSub').textContent = `The shared store: everyone’s. ${n} of ${max} spaces used.`;
   cardBody.textContent = '';
-  const grid = el('div', 'stock');
+  const button = (label, primary, fn, off) => { const b = el('button', 'btn' + (primary ? ' primary' : ''), label); b.type = 'button'; b.disabled = !!off || storeBusy; b.addEventListener('click', fn); return b; };
+  // what you're carrying goes straight in
+  const L = PLAY.load;
+  if (L && CARRY_GOOD[L]) { const r = el('div', 'row'); r.append(button(`Put your ${L === 'log' ? 'log' : L} in the store`, true, () => storeAsk({ dir: 'put', kind: CARRY_GOOD[L], from: 'carry' }), n >= max)); cardBody.append(r); }
   const kinds = Object.keys(shelf).filter((k) => shelf[k] > 0);
-  for (const k of kinds) { const s = el('div', 'slot'); s.append(el('span', 'ic', GOOD_ICON[k] || '📦'), el('span', 'nm', k), el('span', 'ct', `×${shelf[k]}`)); grid.append(s); }
-  cardBody.append(kinds.length ? grid : el('p', 'muted', 'The shelves are bare right now.'));
-  const me = island && island.agents && myBud() && island.agents[myBud().data.id];
-  if (me) {
-    const bag = Object.entries(me.bag || {}).filter(([, v]) => v > 0);
-    const p = el('p'); p.append(el('b', null, `${nameOf(myBud())}’s bag: `), document.createTextNode(bag.length ? bag.map(([k, v]) => `${GOOD_ICON[k] || ''} ${v} ${k}`).join(', ') : 'empty')); cardBody.append(p);
-    if (me.chest) cardBody.append(el('p', 'muted', `And ${me.chest} thing${me.chest === 1 ? '' : 's'} in its chest at home.`));
-  }
+  if (kinds.length) {
+    const grid = el('div', 'stock');
+    for (const k of kinds) {
+      const s = el('div', 'slot'); s.append(el('span', 'ic', GOOD_ICON[k] || '📦'), el('span', 'nm', k), el('span', 'ct', `×${shelf[k]}`));
+      if (bag) s.append(button('Take 1', false, () => storeAsk({ dir: 'take', kind: k }), !room));
+      grid.append(s);
+    }
+    cardBody.append(grid);
+  } else cardBody.append(el('p', 'muted', 'The shelves are bare right now.'));
+  if (bag) {
+    const have = Object.entries(bag).filter(([k, v]) => v > 0 && GOOD_ICON[k]);
+    cardBody.append(el('h3', 'sec', `${nameOf(myBud())}’s bag (${total(bag)} of 10)`));
+    if (have.length) { const grid = el('div', 'stock'); for (const [k, v] of have) { const s = el('div', 'slot'); s.append(el('span', 'ic', GOOD_ICON[k]), el('span', 'nm', k), el('span', 'ct', `×${v}`), button('Put 1 in', false, () => storeAsk({ dir: 'put', kind: k, from: 'bag' }), n >= max)); grid.append(s); } cardBody.append(grid); }
+    else cardBody.append(el('p', 'muted', 'Empty.'));
+    if (chest) cardBody.append(el('p', 'muted', `And ${chest} thing${chest === 1 ? '' : 's'} in its chest at home.`));
+    if (!room) cardBody.append(el('p', 'muted', 'The bag is full: put something in before taking more.'));
+  } else cardBody.append(el('p', 'muted', `${myBud() ? nameOf(myBud()) : 'Your bud'} isn’t living on the island right now, so it has no bag to take things into. You can still put in what you carry.`));
+  if ((PLAY.waiting || []).length) cardBody.append(el('p', 'muted', 'The island takes these up at its next turn, in a few minutes: your bud will remember doing it.'));
   const busy = buds.filter((x) => x.agent && (x.agent.act === 'store' || x.agent.act === 'take')).map(nameOf);
   if (busy.length) cardBody.append(el('p', 'muted', `${busy.join(' and ')} ${busy.length === 1 ? 'was' : 'were'} just here.`));
-  card.hidden = false; card.scrollTop = 0; S.play('pop', { gain: 0.5 }); showPlayAction();
+  card.hidden = false; card.scrollTop = keep; if (!keep) S.play('pop', { gain: 0.5 }); showPlayAction();
 }
 
 /* --- saving, and what everyone else did --- */
+function saveChoreTask(kind, o = {}) { taskProgress(kind, o); }
 function saveChore(kind, o = {}) {
   if (kind === 'snowbud') (PLAY.mine || (PLAY.mine = new Set())).add(o.id);
   taskProgress(kind, o);
@@ -6724,6 +6769,7 @@ function showCenter(title, text, linkText, href = '/') {
   dinnerStart();
   // while this page is in front of someone it asks every half minute, which is also what quickens the island's turns
   if (world.chores) applyChores(world.chores);
+  PLAY.waiting = world.storeAsks || [];
   walkBackOut();
   setIsland(world.island); setInterval(() => { if (document.visibilityState === 'visible') refreshIsland(); }, 30e3);
   if (FROM_FAR && mine && TOWN && !dinner.stage) {

@@ -24,6 +24,7 @@ import { agentsView, whisper, homeLife, islandStatus, islandSummary } from '../l
 import { blankBuds } from '../lib/run.js';
 import { waitUntil } from '@vercel/functions';
 import { choresView, choreDone } from '../lib/chores.js';
+import { askStore, storeWaiting } from '../lib/storeAsks.js';
 
 const json = (data, status = 200) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } });
 const MAX_BUDS = 200;
@@ -42,7 +43,7 @@ export async function GET(request) {
     // what the buds have been doing so far, read back from the record (read-only)
     // (?run= a run's id, 'before' or 'all'; with none, the run that is going or last went. &day= one island day of it.)
     if (new URL(request.url).searchParams.get('island') === 'summary') { const sp = new URL(request.url).searchParams; return new Response(JSON.stringify(await islandSummary(String(sp.get('run') || '').slice(0, 40) || 'now', /^\d{1,2}$/.test(sp.get('day') || '') ? Number(sp.get('day')) : null), null, 2), { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } }); }
-    if (new URL(request.url).searchParams.get('island') === '1') { const [island, chores] = await Promise.all([agentsView(me), choresView().catch(() => null)]); return json({ island, chores }); }
+    if (new URL(request.url).searchParams.get('island') === '1') { const [island, chores, storeAsks] = await Promise.all([agentsView(me), choresView().catch(() => null), storeWaiting(me).catch(() => [])]); return json({ island, chores, storeAsks }); }
     // each bud asks its own person for the "who am I?" chat, once (lib/whoinvite.js): a look first, then &send=1
     if (new URL(request.url).searchParams.get('invite') === 'whoami') { const r = await whoInvite(me, { send: new URL(request.url).searchParams.get('send') === '1' }); return new Response(JSON.stringify(r, null, 2), { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } }); }
     // a one-off hello from Bud to the server (lib/greeting.js)
@@ -215,6 +216,7 @@ export async function GET(request) {
       town,
       // the town's chores done today by people walking their buds (lib/chores.js): the woodpile, the pot, who helped
       chores: await choresView().catch(() => null),
+      storeAsks: await storeWaiting(me).catch(() => []),
       // the friendship tree: which buds are friends (as bud ids; the island shows bud names), newest last
       friendships: allFriends.docs.map((f) => ({ a: f.get('members')[0], b: f.get('members')[1], since: f.get('since')?.toMillis() ?? 0 }))
         .filter((f) => budNames.has(f.a) && budNames.has(f.b)).sort((x, y) => x.since - y.since),
@@ -260,6 +262,11 @@ export async function POST(request) {
       const r = body.away.do === 'say' ? await gloamTalk(session.id, body.away) : body.away.do === 'forget' ? await gloamForget(session.id) : body.away.do === 'toast' ? await dinnerToast(session.id, body.away.text) : await awayAct(session.id, body.away);
       return json(r, r.status || 200);
     } catch (err) { console.error('away failed:', err); return json({ error: 'could not save that' }, 500); }
+  }
+  // the storehouse: put something in the shared store, or take something out into your bud's bag (lib/storeAsks.js)
+  if (body?.store) {
+    try { const r = await askStore(session.id, session.name, body.store); return json(r, r.status || 200); }
+    catch (err) { console.error('store failed:', err); return json({ error: 'could not save that' }, 500); }
   }
   // a chore done while walking your own bud on the island (lib/chores.js)
   if (body?.chore) {
