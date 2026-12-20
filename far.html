@@ -1623,8 +1623,10 @@ const note = { board: null, at: null, text: '', angle: 0, peekAt: 0 };
 // the board itself, chalk on slate in a wooden frame, as it's drawn on the board and in the close-up
 function drawNote(text, w = 512, h = 288) {
   const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'), k = w / 512;
-  g.fillStyle = '#8A5A35'; g.fillRect(0, 0, w, h); g.fillStyle = '#2F3B3A'; g.fillRect(18 * k, 18 * k, w - 36 * k, h - 36 * k);
-  g.fillStyle = 'rgba(255,255,255,.04)'; for (let i = 0; i < 40; i++) g.fillRect(18 * k + Math.random() * (w - 60 * k), 18 * k + Math.random() * (h - 60 * k), 30 * k, 3 * k);
+  g.fillStyle = '#8A5A35'; g.fillRect(0, 0, w, h); g.fillStyle = '#26332F'; g.fillRect(14 * k, 14 * k, w - 28 * k, h - 28 * k);
+  // old chalk, wiped off: soft pale smudges
+  for (let i = 0; i < 9; i++) { const x = 40 * k + Math.random() * (w - 80 * k), y = 40 * k + Math.random() * (h - 80 * k), r = (30 + Math.random() * 50) * k, gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, 'rgba(255,255,255,.07)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2); }
+  g.fillStyle = '#7A4E2E'; g.fillRect(14 * k, h - 26 * k, w - 28 * k, 12 * k); g.fillStyle = '#F4F1E8'; g.fillRect(w - 120 * k, h - 30 * k, 34 * k, 7 * k);   // the chalk ledge, and a stub of chalk
   g.fillStyle = '#F4F1E8'; g.textAlign = 'center'; g.textBaseline = 'middle';
   // wrap it to fit, as big as will go
   let size = 52 * k, lines;
@@ -1647,8 +1649,9 @@ function buildNote() {
   const gy = HILL + 0.5 + TOWER_H, R = 4.3, g = new THREE.Group();
   g.position.set(LH.x + Math.sin(a) * R, gy + 0.3, LH.z + Math.cos(a) * R); g.rotation.y = a; g.rotation.x = 0.05;
   const tex = new THREE.CanvasTexture(drawNote(note.text)); tex.encoding = THREE.sRGBEncoding;
-  const face = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 1.35), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9, emissive: toLinear('#FFFFFF'), emissiveMap: tex, emissiveIntensity: 0.25 + NIGHT * 0.35 }));
-  face.position.z = 0.03; g.add(face, box(2.44, 1.39, 0.05, M('#6B4630'), 0, 0, 0));
+  // one solid board with the chalk on its front face (a picture laid over a board flickers through it at telescope range)
+  const wood = M('#6B4630'), chalk = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.95, emissive: toLinear('#FFFFFF'), emissiveMap: tex, emissiveIntensity: 0.3 + NIGHT * 0.35 });
+  g.add(new THREE.Mesh(new THREE.BoxGeometry(2.44, 1.39, 0.07), [wood, wood, wood, wood, chalk, wood]));
   for (const sx of [-0.9, 0.9]) { const rope = cyl(0.012, 0.012, 0.8, 4, M('#E8DCC0'), sx, 0.95, -0.22); rope.rotation.x = -0.55; g.add(rope); }
   out.add(g); note.board = g; note.at = g.position.clone();
 }
