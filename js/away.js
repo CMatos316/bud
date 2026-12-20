@@ -52,6 +52,8 @@ export function dailyFinds(day) {
     for (let j = 0; j < left.length; j++) { t -= FINDS[left[j]].w; if (t <= 0) { at = j; break; } }
     out.push({ kind: left.splice(at, 1)[0], s: r() });
   }
+  // there's always something to find among the boulders on the stony side (a striped pebble, if nothing else landed there)
+  if (!out.some((f) => FINDS[f.kind].zone === 'rocks')) out[out.length - 1].kind = 'pebble';
   return out;
 }
 
