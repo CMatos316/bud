@@ -125,6 +125,7 @@ button.slot:disabled { opacity: .5; }
   <button class="pill" id="homeBtn" type="button" aria-label="Sail back to bud island"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg>Home</button>
   <span class="place" id="place">Lighthouse Rock</span>
   <span class="spacer"></span>
+  <span class="pill" id="glowPill" title="Your Glow" hidden>✨ <span id="glowCount"></span></span>
   <button class="pill" id="findsBtn" type="button" hidden>Finds <span id="findsCount"></span></button>
   <button class="pill sound-toggle" id="soundBtn" type="button"></button>
 </div>
@@ -164,6 +165,13 @@ button.slot:disabled { opacity: .5; }
   <div class="grid" id="shelfGrid"></div>
   <div class="row"><button class="btn primary" id="shelfClose" type="button">Close</button></div>
 </div>
+<div class="card" id="sellCard" role="dialog" aria-labelledby="sellTitle" hidden>
+  <h2 id="sellTitle">Sell to Wick</h2>
+  <p id="sellSub"></p>
+  <div class="grid" id="sellGrid"></div>
+  <p id="sellAsk"></p>
+  <div class="row"><button class="btn primary" id="sellClose" type="button">Done</button></div>
+</div>
 <div class="card" id="pageCard" role="dialog" aria-labelledby="pageTitle" hidden>
   <h2 id="pageTitle"></h2>
   <p id="pageText" class="paper"></p>
@@ -187,7 +195,7 @@ button.slot:disabled { opacity: .5; }
 // lighthouse, and keep its grumpy keeper company. Saving goes through /api/world (lib/away.js).
 import { setExtents, buildMesh, drawEyeStyle, clamp } from '/js/bud-core.js';
 import { weatherAt, seasonAt, snowCoverAt, sunTimes } from '/js/seasons.js';
-import { FINDS, FIND_KINDS, KEEPER, dailyFinds, dayKey, seededRng, fondLevel, PAGES, LETTER, FAR_TREE, PAGE_COUNT, pageNo, CARVING, SQUIRREL_NOTES, dinnerOn } from '/js/away.js';
+import { FINDS, FIND_KINDS, sellable, KEEPER, dailyFinds, dayKey, seededRng, fondLevel, PAGES, LETTER, FAR_TREE, PAGE_COUNT, pageNo, CARVING, SQUIRREL_NOTES, dinnerOn } from '/js/away.js';
 import { makeFind } from '/js/finds3d.js';
 
 const S = window.BudSound || { play() {}, babble() {}, ambient() {}, weather() {}, setNight() {}, bindToggle() {}, onChange() {}, muted: true };
@@ -1383,7 +1391,7 @@ function callWick() {
   me.heading = Math.atan2(LADDER.x - me.x, LADDER.z - me.z); say(me, pick(['wick? you up there?', 'hellooo?', 'wick!']), 1600);
   setTimeout(() => { wick.want = 4.3; }, 900);
   setTimeout(() => say(wick.voice, pick(['still here. one more star.', 'is the lamp lit tonight? …good.', 'mind the jars. one of them wiggles.', 'help yourself to the kettle. not the G mug.', 'the squirrels? they were here first. i only rent.', away.letter ? 'did he say anything else? …no, don’t tell me.' : 'did you find the sealed one yet?']), 3400), 2000);
-  setTimeout(() => { wick.want = 9; }, 6000);
+  setTimeout(function up() { if (!$('sellCard').hidden) return setTimeout(up, 1000); wick.want = 9; }, 6000);
 }
 function hollowTick(dt) {
   wick.y += (wick.want - wick.y) * Math.min(1, dt * 1.5);
@@ -1407,7 +1415,9 @@ function hollowTick(dt) {
 let beenHollow = false;
 function goInTree() {
   S.play('click', { gain: 0.7 });
-  fadeThen(() => { setArea('hollow'); hol.remarked.clear(); hol.remarkAt = T + 2; me.x = HMAT.x; me.z = HMAT.z - 0.3; me.heading = Math.PI; if (!beenHollow) { beenHollow = true; setTimeout(() => say(me, wick.met ? 'wick? …are you home?' : 'whoa… somebody LIVES in here!', 2400), 700); } }, true);
+  const withGloam = trip.phase === 'follow' && gloamAt.area === 'tree';
+  if (withGloam) setTimeout(reunion, 1700);
+  fadeThen(() => { setArea('hollow'); hol.remarked.clear(); hol.remarkAt = T + (withGloam ? 99 : 2); me.x = HMAT.x; me.z = HMAT.z - 0.3; me.heading = Math.PI; if (!beenHollow && !withGloam) { beenHollow = true; setTimeout(() => say(me, wick.met ? 'wick? …are you home?' : 'whoa… somebody LIVES in here!', 2400), 700); } }, true);
 }
 function goOutTree() { S.play('click', { gain: 0.7 }); fadeThen(() => { setArea('tree'); me.x = TDOOR.x; me.z = TDOOR.z + 0.3; me.heading = 0; }, true); }
 
@@ -1465,6 +1475,171 @@ function endPeek() {
   if (gloam) gloam.root.visible = gloamAt.area === area;
 }
 
+/* ---------------- Gloam goes to see Wick ----------------
+   Once you've met Wick, tell Gloam (the "i met wick!" chip, or say his name) and it stops dead. Then it follows
+   you: out of the lighthouse, through the humming stones, in at the little door. Inside, Wick comes all the way
+   down the ladder for the first time, and you finally see him: a soft, glowing old bud in a red scarf. After
+   that he sits at his table when you visit. Remembered in this browser, like meeting Wick. */
+const trip = { phase: null, reunited: false };   // phase: 'hear' (it's taking the news in), 'follow', 'scene', 'tea'
+try { trip.reunited = localStorage.getItem('bud.reunited') === '1'; } catch (e) { /* private mode */ }
+const WICK_SEAT = { x: 0.85, z: 0.05 }, GLOAM_SEAT = { x: -1.3, z: -0.2 };
+let wickBud = null;
+const WICK_SHAPE = (() => {
+  const r = [];
+  for (let i = 0; i < 64; i++) { const a = i / 64 * Math.PI * 2, s = Math.sin(a), lump = 1.6 * Math.sin(4 * a + 1.1); r.push([Math.cos(a) * (40 + lump), s * (s > 0 ? 50 : 58) + lump * 0.4]); }
+  return { r, eyeRel: { x: 0, y: -18 }, eyeR: 12, eyes: 'mellow', paint: null, trueName: 'wick' };
+})();
+async function makeWickBud() {
+  wickBud = await makeBud(WICK_SHAPE, { size: 1.95, color: '#F3E2B8', eyeCol: '#6B4630' });
+  wickBud.wick = true;
+  wickBud.root.traverse((o) => { if (o.material && o.material.isMeshPhysicalMaterial) { o.material.emissive = toLinear('#FFC870'); o.material.emissiveIntensity = 0.45; } });
+  // the red scarf (the one hanging on the branch outside is its twin), and a soft glow all round him
+  const scarf = new THREE.Mesh(new THREE.TorusGeometry(wickBud.width * 0.4, 0.1, 6, 22), M('#B5524A', { roughness: 1 })); scarf.rotation.x = Math.PI / 2; scarf.scale.set(1, 0.7, 1); scarf.position.y = wickBud.height * 0.36; wickBud.squash.add(scarf);
+  const tail = box(0.16, 0.5, 0.05, M('#B5524A', { roughness: 1 }), wickBud.width * 0.22, wickBud.height * 0.2, wickBud.width * 0.3); tail.rotation.z = 0.2; wickBud.squash.add(tail);
+  const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: softTex, color: 0xFFD98A, transparent: true, opacity: 0.35, depthWrite: false, blending: THREE.AdditiveBlending })); halo.scale.set(3.4, 3.4, 1); halo.position.y = wickBud.height * 0.5; wickBud.root.add(halo);
+  wickBud.root.visible = false; Object.assign(wickBud, WICK_SEAT, { heading: -2.4, appear: trip.reunited ? 1 : 0 });
+}
+// the floor under someone, wherever they are
+const floorIn = (a, x, z) => (a === 'in' ? ROOM_Y : a === 'hollow' ? HOL_Y : a === 'tree' ? tHeight(x, z) : height(x, z));
+const obstaclesIn = (a) => (a === 'in' ? roomObstacles : a === 'hollow' ? hollowObstacles : a === 'tree' ? treeObstacles : obstacles);
+// a step toward a spot; true once it's there
+function stepTo(b, goal, dt, speed = 3.2) {
+  const dx = goal.x - b.x, dz = goal.z - b.z, d = Math.hypot(dx, dz);
+  if (d < 0.12) { b.moving = lerp(b.moving, 0, Math.min(1, dt * 8)); return true; }
+  const k = Math.min(speed * dt, d), p = { x: b.x + dx / d * k, z: b.z + dz / d * k };
+  if (b === gloam && gloamAt.area === area) { pushOut(obstaclesIn(area), p, 0.7); if (!walkable(p.x, p.z)) { p.x = b.x + dx / d * k; p.z = b.z + dz / d * k; } }
+  b.x = p.x; b.z = p.z; b.heading += angleTo(b.heading, Math.atan2(dx, dz)) * Math.min(1, dt * 8); b.moving = lerp(b.moving, 1, Math.min(1, dt * 8));
+  return false;
+}
+// a little way behind you, where Gloam turns up after a door or the stones
+function bringGloam() {
+  if (!gloam || trip.phase !== 'follow') return;
+  const bx = me.x - Math.sin(me.heading) * 1.6 + Math.cos(me.heading) * 0.6, bz = me.z - Math.cos(me.heading) * 1.6 - Math.sin(me.heading) * 0.6;
+  const ok = walkable(bx, bz); gloam.x = ok ? bx : me.x + 0.9; gloam.z = ok ? bz : me.z + 0.9; gloam.heading = me.heading; gloam.goal = null; gloam.root.visible = gloamAt.area === area;
+}
+function followTick(dt) {
+  if (!gloam) return;
+  if (trip.phase === 'follow' && gloamAt.area === area && area !== 'top') {
+    const d = Math.hypot(me.x - gloam.x, me.z - gloam.z);
+    if (d > 16) bringGloam();
+    else if (d > 2.3) gloam.goal = { x: me.x - (me.x - gloam.x) / d * 1.8, z: me.z - (me.z - gloam.z) / d * 1.8 };
+    else if (d < 1.9) gloam.goal = null;
+  }
+  if (gloam.goal && stepTo(gloam, gloam.goal, dt, trip.phase === 'follow' ? SPEED * 0.95 : 2.6)) { gloam.goal = null; if (gloam.faceTo) gloam.heading = Math.atan2(gloam.faceTo.x - gloam.x, gloam.faceTo.z - gloam.z); }
+  // Wick, once you can see him
+  if (wickBud) {
+    const show = area === 'hollow' && wickBud.appear > 0; wickBud.root.visible = show;
+    if (show) {
+      if (wickBud.goal && stepTo(wickBud, wickBud.goal, dt, 2.2)) wickBud.goal = null;
+      else if (!wickBud.goal) { const f = trip.phase === 'scene' || trip.phase === 'tea' ? gloam : me; wickBud.heading += angleTo(wickBud.heading, Math.atan2(f.x - wickBud.x, f.z - wickBud.z)) * Math.min(1, dt * 3); }
+      if (!wickBud.goal && trip.phase !== 'scene') wickBud.moving = lerp(wickBud.moving, 0, Math.min(1, dt * 8));
+      placeBud(wickBud, dt, HOL_Y); wickBud.root.scale.setScalar(smooth01(wickBud.appear)); placeBubble(wickBud);
+    }
+  }
+}
+// the chips in Gloam's chat, with "i met wick!" up front once there's news to tell
+const chipsNow = () => (wick.met && !trip.reunited && !trip.phase ? ['i met wick!', ...STARTERS[away.level].slice(0, 2)] : STARTERS[away.level]);
+// a run of lines, one after another: [who, line, ms to wait after] where who is me, gloam, wick (his voice or him), or a function to run
+function playLines(lines, done) {
+  let at = 0;
+  for (const [who, text, wait] of lines) {
+    setTimeout(() => {
+      if (typeof who === 'function') return who();
+      const b = who === 'me' ? me : who === 'g' ? gloam : wickBud && wickBud.appear > 0.5 ? wickBud : wick.voice;
+      if (b === gloam) gloamSay(text, (wait || 3000) + 400); else say(b, text, (wait || 3000) + 300);
+      if (b !== me) me.look = b === wick.voice ? { x: LADDER.x, z: LADDER.z } : b;
+    }, at);
+    at += wait || (typeof who === 'function' ? 0 : 1800 + text.length * 45);
+  }
+  setTimeout(done, at + 300);
+}
+function gloamHearsWick(said) {
+  closeChat(); mode = 'busy'; walkTo = null; me.vx = me.vz = 0; trip.phase = 'hear';
+  me.heading = Math.atan2(gloam.x - me.x, gloam.z - me.z); gloam.mood = null; gloam.lookUntil = T + 90; gloam.heading = Math.atan2(me.x - gloam.x, me.z - gloam.z);
+  playLines([
+    ['me', said || 'gloam… i met wick.', 2600],
+    [() => { gloam.vy = 6; gloam.y = 0.01; S.play('boing', { gain: 0.5, rate: 0.7 }); }],
+    ['g', '…', 1800], ['g', '…what did you say.', 2600],
+    ['me', 'wick! he lives inside the big tree. through the humming stones!', 3600],
+    ['g', '…no. wick went through those stones a long, long time ago. he never came back.', 4400],
+    ['me', 'he hangs the fallen stars back up. and he has a mug with a G on it.', 4000],
+    ['g', '…a G.', 2400], ['g', '…', 2000], ['g', 'show me.', 2200], ['g', '…now. before i think about it too much.', 3400],
+  ], () => {
+    trip.phase = 'follow'; gloamAt.doing = 'following'; gloam.rod.visible = false; mode = 'play'; me.look = null;
+    toast(`${KEEPER} is following you. Take it through the humming stones.`, 5200);
+  });
+}
+// inside the tree, with Gloam right behind you
+function reunion() {
+  trip.phase = 'scene'; mode = 'busy'; walkTo = null; me.vx = me.vz = 0; me.heading = Math.PI;
+  gloam.faceTo = LADDER; gloam.goal = { x: 0.3, z: 1.1 };
+  playLines([
+    ['g', '…it smells like pine tea in here.', 3600],
+    ['g', '…wick?', 2400],
+    [() => { wick.want = 4.1; S.play('chime', { gain: 0.4, rate: 2 }); }],
+    ['w', '…small one? who’s that you’ve brought?', 3600],
+    ['g', 'you said back by supper.', 3400],
+    ['w', '…gloam.', 2600],
+    [() => { wick.want = 0.9; }], ['me', '…he’s coming down!', 2600],
+    [() => { wick.y = wick.want = 9; Object.assign(wickBud, { x: LADDER.x - 0.4, z: LADDER.z + 1.0, appear: 0.01, heading: -2.4, goal: { x: 1.4, z: -0.9 } }); S.play('sparkle', { gain: 0.9 }); S.play('chime', { gain: 0.5, rate: 1.5 }); gloam.faceTo = null; }],
+    ['me', '…whoa.', 2600],
+    ['g', 'all those years. i kept the lamp lit every night. in case.', 4200],
+    ['w', 'i know. i watched it. every single night.', 3800],
+    ['g', 'you WATCHED it. from a TREE. the stones were right there!', 4000],
+    ['w', 'there was always one more star.', 3200],
+    ['g', '…and there was always one more ship. i still came in for supper.', 4400],
+    ['w', 'i kept your mug.', 2800],
+    ['g', '…i saw. G.', 2600],
+    ['g', '…i kept your chair. at the table. nobody sits in it.', 4000],
+    ['w', 'is the kettle on? at home?', 3000],
+    [() => { gloam.happyUntil = wickBud.happyUntil = T + 4; gloam.vy = wickBud.vy = 5; gloam.y = wickBud.y = 0.01; S.play('sparkle', { gain: 0.6 }); }],
+    ['g', '…it’s always on. you old fool.', 3600],
+    ['w', 'one cup. then i’ll show you the top branches. there’s a star up there that won’t stop crying.', 5200],
+    ['g', '…fine. one cup.', 2800],
+    ['me', '*sniff*… i’m not crying. you’re crying.', 3200],
+  ], () => {
+    trip.phase = 'tea'; trip.reunited = true; mode = 'play'; me.look = null; gloamAt.doing = 'tea';
+    try { localStorage.setItem('bud.reunited', '1'); } catch (e) { /* fine */ }
+    gloam.goal = { ...GLOAM_SEAT }; gloam.faceTo = CLUES.mugs; wickBud.goal = { ...WICK_SEAT };
+    toast(`${KEEPER} and Wick, together again. For one cup, anyway.`, 6000);
+  });
+}
+// once they've met, Wick sits at his table when you come by
+const WICK_TALK = ['one cup turned into three. he still takes it too strong.', 'he grumbled about my stairs. i don’t have stairs. that’s what he grumbled about.', 'is the lamp lit tonight? …good. he’d never let it go out.', 'the star in the top branches stopped crying. gloam sang to it. don’t tell him i told you.', 'thank you, small one. for bringing him.', 'the squirrels like him. that’s new. nothing likes him at first.'];
+/* Selling to Wick: he pays in Glow (starlight, the same stuff the lamp burns) for things from Lighthouse Rock.
+   Prices are in js/away.js (FINDS[kind].glow); your Glow is saved with your finds (lib/away.js, do: 'sell'). */
+const SOLD_LINES = {
+  star: ['a fallen star! i’ll hang this one back up myself.', 'oh, this one’s still warm. thank you.'],
+  fossil: ['older than the lamp, this. maybe older than me.'], float: ['a glass float! gloam used to collect these. …don’t tell him i have it.'],
+  acorn: ['the squirrels will be thrilled. or furious. one of the two.'], pinecone: ['still sticky with glow. good one.'],
+  any: ['that’ll do nicely.', 'into the jar it goes.', 'fair trade. pleasure doing business, small one.', 'hm! lovely.'],
+};
+function openSell() {
+  walkTo = null; const grid = $('sellGrid'); grid.textContent = '';
+  const mine = Object.keys(FINDS).filter((k) => sellable(k) && away.finds[k] > 0);
+  $('sellSub').textContent = `Wick pays in Glow for things from Lighthouse Rock. You have ✨ ${away.glow || 0} Glow.`;
+  $('sellAsk').textContent = mine.length ? 'Tap something to sell it. (Gloam’s lantern isn’t for sale.)' : 'You’ve nothing to sell just now. New things turn up around Lighthouse Rock every day.';
+  for (const k of mine) {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'slot'; b.innerHTML = '<span class="ic" aria-hidden="true"></span><span class="nm"></span><span class="ct"></span>';
+    b.children[0].textContent = FINDS[k].icon; b.children[1].textContent = FINDS[k].name; b.children[2].textContent = `+${FINDS[k].glow} ✨${away.finds[k] > 1 ? ` · ×${away.finds[k]}` : ''}`;
+    b.addEventListener('click', () => sellToWick(k, b)); grid.append(b);
+  }
+  $('sellCard').hidden = false; S.play('pop', { gain: 0.5 });
+}
+function closeSell() { $('sellCard').hidden = true; S.play('click', { gain: 0.5 }); }
+let sellBusy = false;
+async function sellToWick(kind, btn) {
+  if (sellBusy) return; sellBusy = true; btn.disabled = true;
+  const r = await post({ do: 'sell', kind }); sellBusy = false;
+  if (!r.ok || !r.away) { if (r.away) away = { ...r.away }; toast(r.error ? `That didn’t work: ${r.error}.` : 'That didn’t work. Try again in a moment.'); openSell(); return; }
+  away = { ...r.away }; updateFindsPill(); S.play('sparkle', { gain: 0.6 }); S.play('chime', { gain: 0.4, rate: 1.5 });
+  const who = wickBud && wickBud.appear >= 1 ? wickBud : wick.voice; if (who === wick.voice) wick.want = 4.3;
+  say(who, pick(SOLD_LINES[kind] || SOLD_LINES.any), 3200); if (who === wickBud) wickBud.happyUntil = T + 1.5;
+  toast(`${FINDS[kind].icon} Sold. +${r.got} Glow (you have ✨ ${away.glow}).`, 3200);
+  openSell();
+}
+function talkWick() { me.heading = Math.atan2(wickBud.x - me.x, wickBud.z - me.z); wickBud.happyUntil = T + 2; say(wickBud, trip.phase === 'tea' ? pick(['he came. he actually came.', 'shh. he’s pretending not to enjoy the tea.', 'thank you, small one.']) : pick(WICK_TALK), 3800); }
+
 /* travelling through the stones: they light one after another, your bud hops, and with a flash you're at the other ring */
 let beenTree = false;
 function travel(to) {
@@ -1472,7 +1647,7 @@ function travel(to) {
   const stones = to === 'tree' ? ring.stones : ftree.stones;
   stones.forEach((s, i) => setTimeout(() => { s.lit = 1; S.play('chime', { gain: 0.5, rate: [1, 1.125, 1.25, 1.5, 1.667, 2][i] }); }, i * 150));
   say(me, to === 'tree' ? pick(['the stones are singing…', 'ooh, tingly…', 'hold on…']) : pick(['back we go…', 'home stones, please…']), 1300);
-  setTimeout(() => { me.vy = 7; me.y = 0.01; S.play('boing', { gain: 0.6 }); }, 950);
+  setTimeout(() => { me.vy = 7; me.y = 0.01; S.play('boing', { gain: 0.6 }); if (trip.phase === 'follow' && gloam) { gloam.vy = 6; gloam.y = 0.01; } }, 950);
   setTimeout(() => {
     const f = $('fade'); f.classList.remove('dark', 'clear'); f.classList.add('flash'); S.play('whoosh', { gain: 0.8, rate: 1.4 }); S.play('sparkle', { gain: 0.8 });
     setTimeout(() => {
@@ -1480,10 +1655,11 @@ function travel(to) {
       if (to === 'tree') { me.x = TRING.x; me.z = TRING.z + 0.2; me.heading = Math.PI; }
       else { me.x = RING.x + 0.4; me.z = RING.z + 0.4; me.heading = 0.6; }
       me.y = 0; me.vy = 0; me.landAt = T; snapCam = true;
+      if (trip.phase === 'follow') { bringGloam(); if (to === 'tree') setTimeout(() => gloamSay('…so this is where you went, you old fool.', 3600), 1600); }
       (to === 'tree' ? ftree.stones : ring.stones).forEach((s) => { s.lit = 1; });
       ring.in = true; ring.at = T;   // don't chime again the moment you arrive
       setTimeout(() => { f.classList.add('clear'); f.classList.remove('flash'); mode = 'play'; }, 140);
-      if (to === 'tree' && !beenTree) { beenTree = true; setTimeout(() => say(me, away.pages.length ? 'the big tree again!' : 'whoa… it’s the tree from the lighthouse!', 2600), 900); }
+      if (to === 'tree' && !beenTree && trip.phase !== 'follow') { beenTree = true; setTimeout(() => say(me, away.pages.length ? 'the big tree again!' : 'whoa… it’s the tree from the lighthouse!', 2600), 900); }
     }, 420);
   }, 1250);
 }
@@ -1595,6 +1771,7 @@ addEventListener('keydown', (e) => {
   if (!$('pageCard').hidden) { if (e.code === 'Escape' || e.code === 'Enter' || e.code === 'Space') { e.preventDefault(); $('pageCard').hidden = true; } return; }
   if (!$('toastCard').hidden) { if (e.code === 'Escape') $('toastCard').hidden = true; else if (e.code === 'Enter') sayToast(); return; }
   if (!$('shelfCard').hidden) { if (e.code === 'Escape') $('shelfCard').hidden = true; return; }
+  if (!$('sellCard').hidden) { if (e.code === 'Escape') closeSell(); return; }
   if (KEYMAP[e.code]) { keys.add(e.code); walkTo = null; e.preventDefault(); }
   if ((e.code === 'Space' || e.code === 'Enter' || e.code === 'KeyE') && !e.repeat) { e.preventDefault(); doAction(); }
 });
@@ -1752,7 +1929,7 @@ let toastTimer = 0;
 function toast(text, ms = 3200) { const t = $('toast'); t.textContent = text; t.classList.remove('gone'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.add('gone'), ms); }
 const knows = (k) => away.finds[k] > 0 || (away.known || []).includes(k);   // found at least once, even if it's since gone to the keeper's shelf
 const kindsFound = () => FIND_KINDS.filter(knows).length;
-function updateFindsPill() { $('findsBtn').hidden = false; $('findsCount').textContent = `${kindsFound()}/${FIND_KINDS.length}`; }
+function updateFindsPill() { $('glowPill').hidden = !(away.glow > 0 || wick.met); $('glowCount').textContent = String(away.glow || 0); $('findsBtn').hidden = false; $('findsCount').textContent = `${kindsFound()}/${FIND_KINDS.length}`; }
 function openFinds() {
   const grid = $('findsGrid'); grid.textContent = '';
   for (const k of Object.keys(FINDS)) {
@@ -1777,6 +1954,7 @@ $('lookClose').addEventListener('click', closeLook);
 $('lookCard').addEventListener('click', (e) => { if (e.target.id === 'lookCard') closeLook(); });
 $('pageClose').addEventListener('click', () => { $('pageCard').hidden = true; S.play('click', { gain: 0.5 }); });
 $('findsClose').addEventListener('click', () => { $('findsCard').hidden = true; S.play('click', { gain: 0.5 }); });
+$('sellClose').addEventListener('click', closeSell);
 $('shelfClose').addEventListener('click', () => { $('shelfCard').hidden = true; S.play('click', { gain: 0.5 }); });
 
 function pickUp(f) {
@@ -1808,6 +1986,7 @@ function talk() {
   me.heading = Math.atan2(gloam.x - me.x, gloam.z - me.z);
   let line;
   if (!away.met) line = LINES.first[0];
+  else if (trip.phase === 'tea') line = pick(['…don’t look at me like that. it’s good tea.', '…he hasn’t changed. not one bit.', '…go on. we’re talking.']);
   else if (firstToday) line = pick(LINES.hi[lvl]);
   else {
     pool.push(...LINES.more[lvl]);
@@ -1818,6 +1997,7 @@ function talk() {
       const today = finds.filter((f) => f.taken).map((f) => f.kind);
       if (today.includes('fossil')) pool.push(...LINES.fossil, ...LINES.fossil); if (today.includes('star')) pool.push(...LINES.star, ...LINES.star);
     }
+    if (trip.reunited && trip.phase !== 'tea') pool.push('…he came over for supper. tuesday. don’t make it weird.', 'the old fool waves every night now. …i wave back. tell no one.');
     line = pick(pool.filter((l) => l !== lastGloamLine));
   }
   talkN++;
@@ -1845,7 +2025,7 @@ function openChat(opening) {
   if (chat.open) return;
   chat.open = true; chat.busy = false; chat.history = opening ? [{ who: 'gloam', text: opening }] : [];
   mode = 'chat'; walkTo = null; keys.clear(); me.vx = me.vz = 0; action = null; $('act').hidden = true; $('hint').classList.add('gone');
-  setChips(STARTERS[away.level]); chatIn.value = ''; chatIn.disabled = false; $('chatSend').disabled = false;
+  setChips(chipsNow()); chatIn.value = ''; chatIn.disabled = false; $('chatSend').disabled = false;
   $('chatNoteText').textContent = `${KEEPER} remembers a little of what you tell it.`;
   chatEl.hidden = false; placeChat();
   if (!TOUCH) chatIn.focus();
@@ -1857,6 +2037,7 @@ function closeChat() {
 async function sendChat(text) {
   text = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 200);
   if (!text || chat.busy || !chat.open) return;
+  if (wick.met && !trip.reunited && !trip.phase && /\bwick\b/i.test(text)) return gloamHearsWick(text);   // the news, handled by hand
   chat.busy = true; chatIn.value = ''; $('chatSend').disabled = true; setChips([]);
   say(me, text, 2600 + text.length * 30);
   const thinking = setTimeout(() => { if (chat.busy) say(gloam, '…', 20000); }, 700);
@@ -1866,7 +2047,7 @@ async function sendChat(text) {
   const lvl = away.level, speak = (line) => gloamSay(line, 3200 + line.length * 55);
   if (r.capped) { speak('that’s enough talking for one day. go and find a pinecone.'); setTimeout(closeChat, 2600); return; }
   if (!r.say) {   // couldn't reach it: one of its own lines, and the talk can go on
-    speak(pick(LINES.more[lvl].filter((l) => l !== lastGloamLine && !l.includes('enough talking')))); setChips(STARTERS[lvl]); return;
+    speak(pick(LINES.more[lvl].filter((l) => l !== lastGloamLine && !l.includes('enough talking')))); setChips(chipsNow()); return;
   }
   chat.history.push({ who: 'me', text }, { who: 'gloam', text: r.say }); chat.history = chat.history.slice(-12);
   speak(r.say); setChips(r.chips || []);
@@ -1895,10 +2076,11 @@ function afterFond(r) {
 
 function fadeThen(fn, dark = false) {
   const f = $('fade'); f.classList.toggle('dark', dark); f.classList.remove('clear'); mode = 'busy'; walkTo = null; me.vx = me.vz = 0;
-  setTimeout(() => { fn(); snapCam = true; setTimeout(() => { f.classList.add('clear'); mode = 'play'; }, 120); }, 380);
+  setTimeout(() => { fn(); if (trip.phase === 'follow' && gloamAt.area === area) bringGloam(); snapCam = true; setTimeout(() => { f.classList.add('clear'); mode = 'play'; }, 120); }, 380);
 }
 function setArea(a) {
   const inside = a === 'in' || a === 'hollow';
+  if (trip.phase === 'follow' && a !== 'top' && (gloamAt.area === area || gloamAt.area === a)) gloamAt.area = a;   // it follows you through doors (but waits downstairs while you're up at the lamp)
   area = a; out.visible = !inside; room.visible = a === 'in'; hollow.visible = a === 'hollow'; boat.g.visible = !inside; ftree.g.visible = !inside;
   for (const c of clouds) c.g.visible = !inside;
   scene.background = inside ? new THREE.Color(a === 'hollow' ? 0x1C1410 : 0x15121C) : skyTex;
@@ -1927,7 +2109,7 @@ function findAction() {
   if (area === 'top') return { label: 'Climb back down', run: goDown };
   // by the shelf, the shelf comes first unless the keeper is nearer (it often sits close by)
   if (area === 'in' && near(SHELF.x, SHELF.z, 1.5) && !(gloam && gloamAt.area === 'in' && Math.hypot(me.x - gloam.x, me.z - gloam.z) < Math.hypot(me.x - SHELF.x, me.z - SHELF.z))) return { label: `Look at ${away.met ? KEEPER + '’s' : 'the'} shelf`, run: openShelf };
-  if (gloam && gloamAt.area === area && near(gloam.x, gloam.z, 2.7)) {
+  if (gloam && gloamAt.area === area && near(gloam.x, gloam.z, 2.7) && trip.phase !== 'follow' && trip.phase !== 'hear' && trip.phase !== 'scene') {
     if (away.pages.includes(LETTER) && !away.letter) return { label: 'Give Gloam the letter', run: giveLetter };
     return { label: `Talk to ${away.met ? KEEPER : 'the keeper'}`, run: talk };
   }
@@ -1945,10 +2127,11 @@ function findAction() {
     return near1;
   }
   if (area === 'hollow') {
-    if (wick.busy) return null;
+    if (wick.busy || trip.phase === 'scene') return null;
+    if (wickBud && wickBud.appear >= 1) offer(wickBud.x, wickBud.z, 2.2, { label: 'Sell to Wick', run: () => { talkWick(); openSell(); } });
     offer(HMAT.x, HMAT.z + 0.3, 1.3, { label: 'Go back outside', run: goOutTree });
     for (const [k, c] of Object.entries(CLUES)) if (!c.line && !c.quiet) offer(c.x, c.z, c.reach || 1.9, { label: c.label, run: () => inspect(k) });   // only the book and the map open up
-    offer(LADDER.x, LADDER.z, 1.6, wick.met ? { label: 'Call up the ladder', run: callWick } : { label: 'Look up the ladder', run: () => { me.heading = Math.atan2(LADDER.x - me.x, LADDER.z - me.z); say(me, pick(['it goes all the way up into the branches…', 'there’s a light up there…']), 2200); } });
+    offer(LADDER.x, LADDER.z, 1.6, wick.met && !(wickBud && wickBud.appear >= 1) ? { label: 'Sell to Wick', run: () => { callWick(); openSell(); } } : { label: 'Look up the ladder', run: () => { me.heading = Math.atan2(LADDER.x - me.x, LADDER.z - me.z); say(me, pick(['it goes all the way up into the branches…', 'there’s a light up there…']), 2200); } });
     return near1;
   }
   if (area === 'in') {
@@ -1966,7 +2149,7 @@ function findAction() {
   if (onPier(me.x, me.z) && me.z > SHORE + 1.6) return { label: 'Sail home', run: sailHome };
   return null;
 }
-function doAction() { if (action && $('findsCard').hidden && $('pageCard').hidden && $('lookCard').hidden && $('shelfCard').hidden && $('toastCard').hidden) action.run(); }
+function doAction() { if (action && $('findsCard').hidden && $('pageCard').hidden && $('lookCard').hidden && $('sellCard').hidden && $('shelfCard').hidden && $('toastCard').hidden) action.run(); }
 /* The keeper's shelf: see what's on it and who left it, and leave something of your own. */
 function openShelf() {
   walkTo = null; const list = $('shelfList'), grid = $('shelfGrid'); list.textContent = ''; grid.textContent = '';
@@ -2103,9 +2286,11 @@ function frame(ms) {
   if (gloam && gloam.root.visible) {
     const d = Math.hypot(me.x - gloam.x, me.z - gloam.z), sameArea = gloamAt.area === area, lvl = away.level;
     const facing = sameArea && d < 6 && (lvl >= 1 || T < (gloam.lookUntil || 0)) ? Math.atan2(me.x - gloam.x, me.z - gloam.z) : gloam.home;
-    gloam.heading += angleTo(gloam.heading, facing) * Math.min(1, dt * (1.2 + lvl));
+    if (!gloam.goal && trip.phase !== 'scene' && trip.phase !== 'tea') gloam.heading += angleTo(gloam.heading, facing) * Math.min(1, dt * (1.2 + lvl));
+    else if (!gloam.goal && trip.phase === 'scene' && wickBud && wickBud.appear > 0) gloam.heading += angleTo(gloam.heading, Math.atan2(wickBud.x - gloam.x, wickBud.z - gloam.z)) * Math.min(1, dt * 3);
+    if (!gloam.goal && trip.phase) gloam.moving = lerp(gloam.moving, 0, Math.min(1, dt * 8));
     gloam.look = sameArea && d < 8 ? me : null;
-    placeBud(gloam, dt, gloamAt.area === 'in' ? ROOM_Y : height(gloam.x, gloam.z));
+    placeBud(gloam, dt, floorIn(gloamAt.area, gloam.x, gloam.z));
     if (gloam.rod.visible) gloam.rod.rotation.z = Math.sin(T * 0.9) * 0.03;
     if (sameArea && d < 7 && (mode === 'play' || mode === 'chat')) {
       stayT += dt;
@@ -2114,7 +2299,8 @@ function frame(ms) {
     if (sameArea && d < 9 && !gloam.noticed && mode === 'play') { gloam.noticed = true; if (!away.saidHi) setTimeout(() => { if (!away.saidHi && T > gloam.bubbleUntil) say(gloam, lvl >= 2 ? '…oh. hm.' : '…', 1800); }, 300); }
   }
 
-  squirrelTick(dt); hollowTick(dt);
+  squirrelTick(dt); hollowTick(dt); followTick(dt);
+  if (wickBud && wickBud.appear > 0 && wickBud.appear < 1) wickBud.appear = Math.min(1, wickBud.appear + dt * 0.8);
   if (area !== 'in' && area !== 'hollow') {
     farTreeTick(dt);
     // finds glint; one you've picked up flies to your bud
@@ -2192,7 +2378,7 @@ S.onChange(() => S.ambient(!S.muted)); S.ambient(true);
   buildTerrain(); buildDecor(); buildSky(); buildDock(); buildLighthouse(away.level); buildRoom(); buildFarTree(); buildHollow(); buildSquirrels(); buildWickLight();
   buildFinds(away.taken); buildBirds();
   me = await makeBud(world.bud);
-  await makeGloam();
+  await makeGloam(); await makeWickBud();
   if (dinnerOn() || params.get('dinner') === '1') { await buildDinner(world.guests || []); setToasts(world.toasts); }
   buildAtmosphere(); placeGloam();
   gloam.mood = away.level >= 2 ? null : 'annoyed';

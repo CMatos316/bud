@@ -6,24 +6,25 @@ import { etParts } from './seasons.js';
 export const ROCK = 'Lighthouse Rock';
 export const KEEPER = 'Gloam';
 
-// kind -> name, icon, where it turns up, how common it is
+// kind -> name, icon, where it turns up, how common it is, and how much Glow Wick gives you for one at the Far Tree
 export const FINDS = {
-  feather: { name: 'gull feather', icon: '🪶', zone: 'meadow', w: 10 },
-  clover: { name: 'four-leaf clover', icon: '🍀', zone: 'meadow', w: 4 },
-  pinecone: { name: 'pinecone', icon: '🌲', zone: 'wood', w: 10 },
-  mushroom: { name: 'red mushroom', icon: '🍄', zone: 'wood', w: 7 },
-  acorn: { name: 'acorn', icon: '🌰', zone: 'wood', w: 8 },
-  shell: { name: 'snail shell', icon: '🐚', zone: 'shore', w: 8 },
-  glass: { name: 'cloud glass', icon: '💎', zone: 'shore', w: 5 },
-  driftwood: { name: 'driftwood', icon: '🪵', zone: 'shore', w: 7 },
-  pebble: { name: 'striped pebble', icon: '🪨', zone: 'rocks', w: 8 },
-  fossil: { name: 'fossil', icon: '🦴', zone: 'rocks', w: 2.5, dig: true },
-  float: { name: 'glass float', icon: '🔮', zone: 'shore', w: 1.5 },
-  star: { name: 'fallen star', icon: '⭐', zone: 'rocks', w: 1.2 },
+  feather: { name: 'gull feather', icon: '🪶', zone: 'meadow', w: 10, glow: 1 },
+  clover: { name: 'four-leaf clover', icon: '🍀', zone: 'meadow', w: 4, glow: 3 },
+  pinecone: { name: 'pinecone', icon: '🌲', zone: 'wood', w: 10, glow: 1 },
+  mushroom: { name: 'red mushroom', icon: '🍄', zone: 'wood', w: 7, glow: 2 },
+  acorn: { name: 'acorn', icon: '🌰', zone: 'wood', w: 8, glow: 1 },
+  shell: { name: 'snail shell', icon: '🐚', zone: 'shore', w: 8, glow: 2 },
+  glass: { name: 'cloud glass', icon: '💎', zone: 'shore', w: 5, glow: 3 },
+  driftwood: { name: 'driftwood', icon: '🪵', zone: 'shore', w: 7, glow: 1 },
+  pebble: { name: 'striped pebble', icon: '🪨', zone: 'rocks', w: 8, glow: 1 },
+  fossil: { name: 'fossil', icon: '🦴', zone: 'rocks', w: 2.5, dig: true, glow: 5 },
+  float: { name: 'glass float', icon: '🔮', zone: 'shore', w: 1.5, glow: 6 },
+  star: { name: 'fallen star', icon: '⭐', zone: 'rocks', w: 1.2, glow: 8 },
   // not found lying about: the keeper hands it over once it's warmed to you
   lantern: { name: 'the keeper’s old lantern', icon: '🏮', gift: true },
 };
 export const FIND_KINDS = Object.keys(FINDS).filter((k) => !FINDS[k].gift);
+export const sellable = (k) => !!FINDS[k] && !FINDS[k].gift && FINDS[k].glow > 0;
 export const PER_DAY = 6;
 
 // the Eastern-time day, as the key everything daily hangs off
