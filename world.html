@@ -201,6 +201,27 @@ body { transition: background 2s linear; }
   background: var(--chip); color: var(--ink); cursor: pointer; -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
 body.driving #whoClose, body.driving .walkbtn { display: none !important; }
 body.driving .sail { bottom: calc(150px + env(safe-area-inset-bottom, 0px)); }
+/* walking your bud: what's in reach (Space), the task you pinned on the notice board, and the board's notes */
+.playact { position: fixed; z-index: 5; left: 0; right: 0; margin-inline: auto; width: max-content; max-width: calc(100% - 32px); bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+  display: inline-flex; align-items: center; gap: 10px; font: inherit; font-weight: 600; font-size: 17px; min-height: 50px; padding: 12px 24px; border-radius: 999px; border: 0;
+  background: var(--me); color: var(--me-ink); cursor: pointer; box-shadow: 0 10px 26px -12px var(--shadow); }
+.playact kbd { font: inherit; font-size: 12px; font-weight: 500; opacity: .7; border: 1px solid currentColor; border-radius: 6px; padding: 1px 6px; }
+.playact[hidden], .taskchip[hidden], .ballbtn[hidden] { display: none; }
+.ballbtn { position: fixed; z-index: 5; right: max(18px, env(safe-area-inset-right, 0px)); bottom: calc(84px + env(safe-area-inset-bottom, 0px)); display: inline-flex; align-items: center; gap: 8px;
+  font: inherit; font-weight: 600; font-size: 15px; min-height: 46px; padding: 10px 16px; border-radius: 999px; border: 1px solid var(--chip-line); background: var(--chip); color: var(--ink); cursor: pointer;
+  -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); touch-action: none; }
+.ballbtn kbd { font: inherit; font-size: 12px; opacity: .7; border: 1px solid currentColor; border-radius: 6px; padding: 1px 6px; }
+@media (pointer: coarse) { .ballbtn { right: max(150px, calc(env(safe-area-inset-right, 0px) + 150px)); bottom: calc(218px + env(safe-area-inset-bottom, 0px)); width: 56px; height: 56px; padding: 0; justify-content: center; font-size: 22px; border-radius: 50%; } }
+@media (pointer: coarse) { .playact { bottom: calc(220px + env(safe-area-inset-bottom, 0px)); } }
+.taskchip { position: fixed; z-index: 5; left: 0; right: 0; margin-inline: auto; width: max-content; max-width: calc(100% - 32px); top: calc(env(safe-area-inset-top, 0px) + 110px);
+  font-size: 14px; font-weight: 600; padding: 8px 14px; border-radius: 12px; background: #FFE98A; color: #3A2E10; box-shadow: 0 8px 20px -10px var(--shadow); transform: rotate(-1deg); }
+.bnote { display: grid; gap: 8px; padding: 12px 14px; border-radius: 4px; background: var(--paper); color: #2A2620; box-shadow: 0 6px 14px -8px rgba(0,0,0,.35); }
+.bnote:nth-child(odd) { transform: rotate(-0.6deg); } .bnote:nth-child(even) { transform: rotate(0.5deg); }
+.card .bnote p { color: #2A2620; font-size: 14px; }
+.bnote .btn { justify-self: start; }
+.stock { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; }
+.stock .slot { display: grid; justify-items: center; gap: 2px; padding: 10px 6px; border-radius: 12px; background: rgba(127,127,160,.12); }
+.stock .ic { font-size: 24px; } .stock .nm { font-size: 13px; text-transform: capitalize; } .stock .ct { font-size: 12px; color: var(--muted); }
 .vstick { position: fixed; z-index: 3; width: 112px; height: 112px; margin: -56px 0 0 -56px; border-radius: 50%; border: 2px solid rgba(255,255,255,.75);
   background: rgba(255,255,255,.16); pointer-events: none; transition: opacity .2s; opacity: .55; }
 .vstick.on { opacity: 1; transition: none; }
@@ -562,6 +583,9 @@ body.driving .sail { bottom: calc(150px + env(safe-area-inset-bottom, 0px)); }
 <div class="vstick" id="moveStick" hidden><i></i><b>move</b></div>
 <div class="vstick" id="lookStick" hidden><i></i><b>look</b></div>
 <button type="button" class="jumpbtn" id="jumpBtn" hidden>hop</button>
+<button type="button" class="playact" id="playAct" hidden></button>
+<button type="button" class="ballbtn" id="ballBtn" hidden aria-label="Throw a snowball"></button>
+<div class="taskchip" id="taskChip" hidden></div>
 <button type="button" class="sail" id="sailBtn" hidden>Sail to Lighthouse Rock</button>
 <div class="dinnerbar" id="dinnerBar" hidden><span id="dinnerText"></span><a href="/far">Join them</a></div>
 <div id="sailFade"></div>
@@ -2593,8 +2617,9 @@ function updateBud(bud, dt) {
   if (bud.y > 0 && bud.state !== 'drop' && bud.state !== 'act' && bud.state !== 'board' && bud.state !== 'dine') { bud.vy -= 22 * dt; bud.y = Math.max(0, bud.y + bud.vy * dt); if (bud.y === 0) land(bud); }
 
   // stay on the island
-  const rr = Math.hypot(bud.x, bud.z);
-  if (rr > WALK_R + 0.5 && bud.state !== 'drop' && bud.state !== 'board' && bud.state !== 'dine') { bud.x *= (WALK_R + 0.5) / rr; bud.z *= (WALK_R + 0.5) / rr; }
+  // (the bud you're walking can go right out to the shore, and down the pier)
+  const rr = Math.hypot(bud.x, bud.z), edgeR = bud.driven ? shoreLimit(bud) : WALK_R + 0.5;
+  if (rr > edgeR && bud.state !== 'drop' && bud.state !== 'board' && bud.state !== 'dine') { bud.x *= edgeR / rr; bud.z *= edgeR / rr; }
 
   // blinking
   if (T > bud.blinkAt) { bud.blinkStart = T; bud.blinkAt = T + (Math.random() < 0.15 ? 0.3 : rand(2.5, 6)); }
@@ -2623,7 +2648,7 @@ function updateBud(bud, dt) {
 
 /* ---------------- what buds do with their time ---------------- */
 // Each bud has a favorite thing (its hobby) and does it more often than the rest.
-const ACTS = ['clouds', 'nap', 'explore', 'flowers', 'hop', 'tag', 'fire', 'koi', 'shelter', 'snowbud'];
+const ACTS = ['clouds', 'nap', 'explore', 'flowers', 'hop', 'tag', 'fire', 'koi', 'shelter', 'snowbud', 'snowball'];
 const HOBBY_ACT = { clouds: 'clouds', stargazing: 'clouds', explore: 'explore', pebbles: 'explore', flowers: 'flowers', hopping: 'hop', naps: 'nap', races: 'tag' };
 const busy = (b) => !b.placed || b.driven || b.held || b.pose || b.rush || b.state === 'drop' || b.state === 'act' || b.state === 'greet';
 
@@ -2858,7 +2883,7 @@ function drawBuildings() {
   const SQR = TOWN.squareR || 4, lamps = Math.min(3, built.lamp || 0) + (doing.includes('lamp') ? 1 : 0);
   for (let i = 0; i < Math.min(3, lamps); i++) { const a = -0.6 + i * 2.1, x = Math.cos(a) * (SQR + 0.5), z = Math.sin(a) * (SQR + 0.5), done = i < (built.lamp || 0); at(x, z, 0, (b) => { b.add(TBOX(0.1, done ? 1.9 : 1.0, 0.1, dark, 0, done ? 0.95 : 0.5, 0)); if (done) { const l = new THREE.Mesh(new THREE.SphereGeometry(0.2, 10, 8), new THREE.MeshBasicMaterial({ color: 0xFFE9A8 })); l.position.y = 2.0; b.add(l); } }, 0.3); }
 }
-async function refreshIsland() { try { const r = await fetch('/api/world?island=1', { credentials: 'same-origin', cache: 'no-store' }); if (r.ok) setIsland((await r.json()).island); } catch (e) { /* next time */ } }
+async function refreshIsland() { try { const r = await fetch('/api/world?island=1', { credentials: 'same-origin', cache: 'no-store' }); if (r.ok) { const j = await r.json(); setIsland(j.island); if (j.chores) applyChores(j.chores); } } catch (e) { /* next time */ } }
 // now and then one of them says its line out loud
 function islandTick(dt) {
   if (!island || dinner.stage) return;
@@ -2880,6 +2905,7 @@ function startActivity(bud) {
     if (k === 'koi') return pond.group && pond.group.visible ? (pond.frozen ? (NIGHT > 0.5 ? 0.6 : 2.2) : NIGHT > 0.5 ? 0.4 : 1.2) : 0;
     if (k === 'shelter') return wx.rain > 0.3 && !bud.leafy ? 6 * wx.rain : 0;   // buds without a leaf look for cover
     if (k === 'snowbud') return wx.cover > 0.5 && wx.rain < 0.2 ? 1.6 : 0;
+    if (k === 'snowball') return wx.cover > 0.5 && wx.rain < 0.2 && NIGHT < 0.5 ? 2.2 : 0;   // a snowball fight, with whoever's nearby
     let w = (k === fav ? 4 : 1) * (k === 'tag' ? 1.2 : 1);
     if (k === 'clouds') w *= 1 - clamp(wx.cloud * 0.8 + wetOut + wx.fog, 0, 1);       // nothing to see through the clouds
     if (k === 'flowers') w *= wx.cover > 0.35 ? 0 : (NIGHT > 0.5 ? 0.3 : 1) * (1 - wx.rain * 0.7);
@@ -2990,6 +3016,14 @@ function startActivity(bud) {
     bud.heading = Math.atan2(mate.x - bud.x, mate.z - bud.z); mate.heading = Math.atan2(bud.x - mate.x, bud.z - mate.z);
     say(bud, pick(['wanna play tag?', 'tag? tag!', 'bet you can’t catch me']), 1300);
     setTimeout(() => { if (mate.act && mate.act.game === game) { say(mate, pick(['ok!', 'you’re on!', 'yes!!']), 1000); mate.happyUntil = T + 1; } }, 600);
+  } else if (kind === 'snowball') {
+    const mate = buds.filter((o) => o !== bud && !busy(o) && !o.driven && Math.hypot(o.x - bud.x, o.z - bud.z) < 9)
+      .sort((a, b) => Math.hypot(a.x - bud.x, a.z - bud.z) - Math.hypot(b.x - bud.x, b.z - bud.z))[0];
+    if (!mate) return false;
+    const game = { until: T + rand(11, 17), snowball: true };
+    for (const b of [bud, mate]) { setAct(b, { kind: 'snowball', game, moving: false, next: T + rand(0.8, 2.2), throwAt: 0 }); b.look = null; }
+    say(bud, pick(['snowball fight!!', 'think fast!', 'bet I can hit you']), 1400);
+    setTimeout(() => { if (mate.act && mate.act.game === game) { say(mate, pick(['you’re on!', 'oh it’s ON', 'nooo!']), 1000); mate.happyUntil = T + 1; } }, 600);
   }
   return true;
 }
@@ -3078,6 +3112,20 @@ function updateActivity(bud, dt) {
       takeOff(bud, JUMP_V * RM);
       if (!a.said && !a.puddle) { a.said = true; say(bud, pick(['hop!', 'hop hop', 'boing!', 'look how high!']), 1200); }
     }
+    return;
+  } else if (a.kind === 'snowball') {
+    // stand off at a throwing distance, scoop up snow (a little crouch), and lob it
+    const g = a.game, other = buds.find((o) => o !== bud && o.act && o.act.game === g);
+    if (!other || other.state !== 'act' || wx.cover < 0.3) { endActivity(bud); return; }
+    if (T > g.until) { endActivity(bud); endActivity(other); bud.happyUntil = other.happyUntil = T + 1.5; say(bud, pick(['truce!', 'ok ok, you win!', 'that was fun!']), 1500); return; }
+    const dx = other.x - bud.x, dz = other.z - bud.z, d = Math.hypot(dx, dz) || 1;
+    bud.heading += angleTo(bud.heading, Math.atan2(dx, dz)) * Math.min(1, dt * 6);
+    const want = d < 3.2 ? -1 : d > 6.5 ? 1 : 0;
+    a.moving = !!want && !a.throwAt;
+    if (a.moving) { let [mx, mz] = steerAround(bud, dx / d * want, dz / d * want); const m = Math.hypot(mx, mz) || 1; moveSmoothly(bud, mx / m * 1.6 * bud.speed, mz / m * 1.6 * bud.speed, dt, 6); bud.hopPhase += dt * 9; }
+    else { bud.vx = bud.vz = 0; }
+    if (!a.throwAt && T > a.next) { a.throwAt = T + 0.55; bud.syv += 0.08; }   // scoop
+    if (a.throwAt && T > a.throwAt) { a.throwAt = 0; a.next = T + rand(1.4, 2.8); bud.syv -= 0.1; throwSnowball(bud, other); }
     return;
   } else if (a.kind === 'tag') {
     const g = a.game, other = buds.find((o) => o !== bud && o.act && o.act.game === g);
@@ -3520,7 +3568,7 @@ function startDrive() {
   document.body.classList.add('driving');
   walkDone.hidden = false; walkBtn.hidden = true;
   if (COARSE) { stickEl.move.hidden = stickEl.look.hidden = false; jumpBtn.hidden = false; restSticks(); }
-  hint.textContent = COARSE ? 'Left thumb walks · right thumb looks around' : 'WASD or arrows to walk · drag to look around · space to hop · Esc to stop';
+  hint.textContent = COARSE ? 'Left thumb walks · right thumb looks around · walk up to things to use them' : 'WASD or arrows to walk · drag to look around · Space to use what’s near (or hop) · F throws a snowball · Esc to stop';
   hint.classList.remove('gone'); clearTimeout(drive.hintT); drive.hintT = setTimeout(hideHint, 6000);
   say(b, pick(['let’s go!', 'where to?', 'ooh, my turn!', 'lead the way!']), 1500); b.syv -= 0.1; S.play('pop', { gain: 0.5 });
 }
@@ -3541,7 +3589,8 @@ function driveKey(e) {
   if (!drive.on) return false;
   if (e.code === 'Escape') { stopDrive(); e.preventDefault(); return true; }
   if (DRIVE_KEYS[e.code]) { drive.keys.add(e.code); e.preventDefault(); hideHint(); return true; }
-  if (e.code === 'Space') { if (!e.repeat) hopMine(); e.preventDefault(); return true; }
+  if (e.code === 'KeyF') { if (!e.repeat) throwMine(); e.preventDefault(); return true; }
+  if (e.code === 'Space' || e.code === 'KeyE' || e.code === 'Enter') { if (!e.repeat && !playAction() && e.code === 'Space') hopMine(); e.preventDefault(); return true; }
   if (e.key === 'Shift') { drive.run = true; return true; }
   return false;
 }
@@ -3593,9 +3642,11 @@ function driveTick(dt) {
   const busyNow = !!(cardBud || composing);
   const sy = Math.sin(cam.yaw), cy = Math.cos(cam.yaw), pace = (drive.run || m > 0.97 && COARSE ? 6.2 : 4);
   const vx = busyNow ? 0 : (x * cy + y * sy) * pace, vz = busyNow ? 0 : (-x * sy + y * cy) * pace;
-  moveSmoothly(b, vx, vz, dt, 9);
-  if (Math.hypot(b.vx, b.vz) > 0.3) { b.hopPhase += dt * (6 + Math.hypot(b.vx, b.vz) * 1.2); if (Math.hypot(b.vx, b.vz) > 0.6) b.heading += angleTo(b.heading, Math.atan2(b.vx, b.vz)) * Math.min(1, dt * 10); }
-  else b.hopPhase = 0;
+  if (!playSteer(b, vx, vz, m, dt)) {   // (working, or out on the ice: see "doing things as your bud")
+    moveSmoothly(b, vx, vz, dt, 9);
+    if (Math.hypot(b.vx, b.vz) > 0.3) { b.hopPhase += dt * (6 + Math.hypot(b.vx, b.vz) * 1.2); if (Math.hypot(b.vx, b.vz) > 0.6) b.heading += angleTo(b.heading, Math.atan2(b.vx, b.vz)) * Math.min(1, dt * 10); }
+    else b.hopPhase = 0;
+  }
   // walk up to the head of the dock and the ferry offers you a ride
   const atDock = town.boat && town.group && town.group.visible && !dinner.stage && Math.hypot(b.x - 0.2, b.z - (WALK_R - 0.3)) < 2.4;
   if (atDock && !drive.atDock) tapFerry();
@@ -3828,7 +3879,7 @@ function releaseCardBud() {
 function closeCard() {
   if (cardBud && cam.follow === cardBud && cam.followUntil === Infinity) cam.followUntil = T;   // the camera lets go, and stays where it is
   if (cardHome) { if (cam.follow === cardHome.at) cam.followUntil = T; cardHome = null; }
-  releaseCardBud(); card.hidden = true; cardBud = null; cardList = null; cameFrom = null; card.classList.remove('wide');
+  releaseCardBud(); card.hidden = true; delete card.dataset.play; cardBud = null; cardList = null; cameFrom = null; card.classList.remove('wide');
 }
 
 function renderCardBody() {
@@ -5794,7 +5845,7 @@ function findSites() {
     jobs.sites.push({ u, h, spots, pile, centre: { x: h.x, z: h.z }, name: bud ? nameOf(bud) : null });
   }
 }
-function siteProgress(u) { return Math.min(0.97, u.site.base + u.site.extra); }
+function siteProgress(u) { return Math.min(0.97, u.site.base + u.site.extra + Math.min(0.6, ((jobs.help && jobs.help[u.id]) || 0) * 0.015)); }   // (jobs.help: hammering and logs from people walking their buds, saved for everyone)
 function buildingSite(u, h, age) {
   const g = u.group, box = new THREE.Box3().setFromObject(g), H = box.max.y;
   const plane = new THREE.Plane(new THREE.Vector3(0, -1, 0), H * 0.1);
@@ -6061,7 +6112,7 @@ function jobsTick(dt) {
   const tags = T > jobs.nextTags; if (tags) jobs.nextTags = T + 0.5;
   for (const b of buds) {
     const working = b.job && ((b.state === 'act' && b.act && b.act.kind === 'job') || (b.state === 'walk' && b.onArrive));
-    if (b.rig) { b.rig.g.visible = !!working; b.rig.carry.visible = !!b.rig.loadKind && (b.state === 'walk' || b.state === 'act' || b.state === 'idle') && !!b.job; if (!b.job && b.rig.loadKind) carryLoad(b, null); }
+    if (b.rig) { b.rig.g.visible = !!working; b.rig.carry.visible = !!b.rig.loadKind && (b.state === 'walk' || b.state === 'act' || b.state === 'idle') && !!b.job; if (!b.job && b.rig.loadKind && !b.driven) carryLoad(b, null); }
     if (!tags || b.agent) continue;
     let doing = '';
     if (b.state === 'act' && b.act && b.act.soup) doing = '🥣 having soup';
@@ -6075,6 +6126,448 @@ function jobsTick(dt) {
   }
   // a tree that's being chopped gives a little shake
   for (const o of obstacles) if (o.tree && o.tree.userData.shake > 0) { const u = o.tree.userData; u.shake = Math.max(0, u.shake - dt * 3); o.tree.rotation.z = (wx.wind > 0.02 ? o.tree.rotation.z : 0) + Math.sin(T * 40) * 0.04 * u.shake; }
+}
+
+/* ---------------- doing things as your bud ----------------
+   While you walk your bud, whatever is close enough to use offers itself on a button at the bottom (Space or E on a
+   computer, like on Lighthouse Rock): the notice board, a front door, the storehouse, the soup pot, a tree to chop, a
+   berry bush, the pond to fish or (frozen) to skate on, snow to shovel or to make a snow bud from. The jobs are the
+   same ones the buds do, with the same tools: a log you chop rides on your head until you stack it on the woodpile (or
+   a house going up), a fish or berries go in the soup pot. What you do is saved for the whole island (lib/chores.js,
+   per day): the woodpile, the pot, the houses going up and the snow buds are the same for everyone, and the notice
+   board says who helped. The board also hands out a task: pin a note and a marker shows you where to go. */
+const PLAY = { action: null, work: null, load: null, skate: false, spin: 0, task: null, chores: null, applied: null, scoops: 0, sbs: new Map(), marker: null };
+const actBtn = document.getElementById('playAct'), taskChip = document.getElementById('taskChip');
+const FOOD_KIND = { fish: 'fish', berries: 'berries' };
+const GOOD_ICON = { wood: '🪵', stone: '🪨', fish: '🐟', berries: '🫐', glow: '✨' };
+const CHORE_ICON = { log: '🪵', fish: '🐟', berries: '🫐', snow: '❄️', build: '🔨', stir: '🍲', snowbud: '⛄' };
+const PLAY_TAGS = { shovel: '❄️ shoveling snow', wood: '🪓 chopping wood', build: '🔨 building', fish: '🎣 fishing', forage: '🫐 picking berries', cook: '🍲 stirring the soup', snowbud: '⛄ making a snow bud' };
+const PAPERS = ['#FFE98A', '#BFDFFF', '#FFC9DE', '#CDEFCF'];
+
+// how far out the bud you're walking can go: the shore all the way round (the grass reaches R * islandEdge), and the
+// length of the pier
+function shoreLimit(b) {
+  const a = Math.atan2(-b.z, b.x), lim = R * islandEdge(a, ISLAND_SEED) - 0.45;
+  const bt = town.boat;
+  if (bt && town.group && town.group.visible && Math.abs(b.x) < 0.95 && b.z > bt.shoreZ - 1.6) { b.x = clamp(b.x, -0.8, 0.8); return Math.max(lim, Math.min(Math.hypot(b.x, b.z), Math.hypot(b.x, bt.shoreZ + 4.3))); }
+  return lim;
+}
+
+/* --- what's within reach --- */
+const dist = (b, p) => Math.hypot(p.x - b.x, p.z - b.z);
+function storehouseAt() {
+  if (!TOWN || !island || !island.built || !island.built.storehouse) return null;
+  const W = TOWN.sites.reserved[0]; return { x: W.x - 1.0, z: W.z - 0.9 };
+}
+function nearestSnow(b, within) {
+  if (!jobs.snow || !jobs.snow.ready || wx.cover < 0.3) return null;
+  let best = null, bd = within;
+  for (const p of jobs.snow.pts) { if (p.d < 0.35) continue; const d = dist(b, p); if (d < bd) { bd = d; best = p; } }
+  return best;
+}
+function findPlayAction(b) {
+  const L = PLAY.load, fwd = { x: b.x + Math.sin(b.heading) * 0.6, z: b.z + Math.cos(b.heading) * 0.6 };
+  if (PLAY.work) return { label: 'Stop', run: () => stopWork(true) };
+  if (PLAY.skate) {
+    const a = Math.atan2(b.z - pond.z, b.x - pond.x), r = Math.hypot(b.x - pond.x, b.z - pond.z);
+    return r > pond.edge(a) * 0.68 ? { label: 'Step off the ice', run: stepOffIce } : { label: 'Twirl', run: () => { PLAY.spin = 1.1; S.play('boing', { gain: 0.3, rate: 1.4 }); if (Math.random() < 0.5) say(b, pick(['wheee!', 'twirl!', 'look at me go!']), 1200); } };
+  }
+  // carrying something: where it goes
+  if (L === 'log') {
+    const site = jobs.sites.find((s) => dist(b, s.pile) < 1.9 || dist(b, s.centre) < 2.8);
+    if (site) return { label: `Stack the log for ${site.name || 'the new'} house`, run: () => dropLoad(b, site) };
+    if (jobs.pile && dist(b, jobs.pile) < 2.3) return { label: 'Stack the log on the woodpile', run: () => dropLoad(b, null) };
+  }
+  if ((L === 'fish' || L === 'berries') && jobs.pot && dist(b, jobs.pot) < 2.1) return { label: L === 'fish' ? 'Put the fish in the pot' : 'Tip the berries in the pot', run: () => dropLoad(b, null) };
+  if (L === 'log' && storehouseAt() && dist(b, storehouseAt()) < 2.4) return { label: 'Look in the storehouse', run: openStorehouse };
+  if (L) return null;
+  // places
+  if (town.board && dist(b, town.board) < 2.2) return { label: 'Read the notice board', run: openBoard };
+  if (town.boat && town.group && town.group.visible && !dinner.stage && !ferry.stage && dist(b, town.boat) < 2.6) return { label: 'Sail to Lighthouse Rock', run: boardFerry };
+  const sh = storehouseAt(); if (sh && dist(b, sh) < 2.4) return { label: 'Look in the storehouse', run: openStorehouse };
+  if (TOWN) for (const h of TOWN.homes) {
+    if (h.gone || Math.hypot(h.lane.x0 - b.x, h.lane.z0 - b.z) > 1.5) continue;
+    const u = town.homes.get(h.id); if (!u || u.site) continue;
+    const owner = buds.find((x) => x.data.id === h.id), mine = h.id === b.data.id;
+    return { label: mine ? 'Go inside' : owner ? `Visit ${nameOf(owner)}’s home` : 'Go inside', run: () => goInside(h, u) };
+  }
+  const site = jobs.sites.find((s) => dist(b, s.centre) < 2.9); if (site) return { label: `Help build ${site.name ? site.name + '’s' : 'the'} house`, run: () => startWork(b, 'build', { site }) };
+  if (jobs.pot && dist(b, jobs.pot) < 1.9) return { label: 'Stir the soup', run: () => startWork(b, 'cook') };
+  // snow buds: knock one over, or make one where there's snow on the ground (not on a path)
+  for (const [id, sb] of PLAY.sbs) if (Math.hypot(sb.g.position.x - b.x, sb.g.position.z - b.z) < b.width * 0.5 + 1.0) return { label: 'Knock the snow bud over', run: () => knockSnowBud(id) };
+  if (pond.group && pond.group.visible) {
+    const a = Math.atan2(b.z - pond.z, b.x - pond.x), r = Math.hypot(b.x - pond.x, b.z - pond.z), e = pond.edge(a);
+    if (r < e + 1.3) return !pond.frozen ? { label: 'Fish', run: () => startWork(b, 'fish') } : r < e + 0.6 ? { label: 'Skate on the ice', run: () => stepOnIce(b) } : { label: 'Ice fish', run: () => startWork(b, 'fish') };
+  }
+  const tree = obstacles.find((o) => o.tree && !o.picks && dist(b, o) < o.r + 1.1); if (tree) return { label: 'Chop wood', run: () => startWork(b, 'wood', { tree }) };
+  const bush = obstacles.find((o) => o.picks && dist(b, o) < o.r + 1.1); if (bush) return { label: 'Pick berries', run: () => startWork(b, 'forage', { bush }) };
+  if (nearestSnow(b, 1.6)) return { label: 'Shovel snow', run: () => startWork(b, 'shovel') };
+  if (wx.cover > 0.5 && wx.rain < 0.2 && Math.hypot(fwd.x, fwd.z) < WALK_R && !nearestSnow(fwd, 0.1) && (!jobs.snow || !jobs.snow.pts.some((p) => dist(fwd, p) < p.w * 0.6)) && obstacles.every((o) => dist(fwd, o) > o.r + 0.6))
+    return { label: 'Make a snow bud', run: () => startWork(b, 'snowbud') };
+  return null;
+}
+function playAction() {
+  if (!drive.on || !drive.bud) return false;
+  if (!card.hidden && card.dataset.play) { closeCard(); return true; }   // Space again puts the board (or the storehouse) away
+  if (!PLAY.action) return false;
+  PLAY.action.run(); PLAY.action = null; showPlayAction(); return true;
+}
+actBtn.addEventListener('click', () => { playAction(); });
+function showPlayAction() {
+  const a = drive.on && drive.bud && (card.hidden || !card.dataset.play) ? PLAY.action : null, label = a ? a.label : '';
+  if (actBtn.dataset.label !== label) {
+    actBtn.dataset.label = label; actBtn.hidden = !a;
+    if (a) { actBtn.textContent = ''; actBtn.append(el('span', null, label)); if (!COARSE) actBtn.append(el('kbd', null, 'Space')); }
+  }
+}
+
+/* --- working --- */
+function startWork(b, kind, o = {}) {
+  b.jw = b.jw || { n: 0 }; b.vx = b.vz = 0;
+  const tool = { shovel: 'shovel', wood: 'axe', build: 'hammer', fish: 'rod', forage: 'basket', cook: 'ladle', snowbud: null }[kind];
+  holdTool(b, tool); carryLoad(b, null);
+  const w = PLAY.work = { kind, t0: T, a: { kind: 'job', job: kind, next: T + 0.3, phase: 0, moving: false, until: Infinity, tilt: 0.12 }, next: T + (kind === 'cook' ? 7 : 5), ...o };
+  const a = w.a;
+  if (kind === 'wood') { faceTo(b, o.tree); a.face = o.tree; a.chop = o.tree; a.tilt = 0.1; }
+  if (kind === 'build') { a.site = o.site; a.face = o.site.centre; faceTo(b, o.site.centre); }
+  if (kind === 'forage') { faceTo(b, o.bush); a.face = o.bush; a.pickAt = T + 0.6; a.tilt = 0.32; }
+  if (kind === 'cook') { faceTo(b, jobs.pot); a.face = jobs.pot; a.turn = 0; a.stir = true; }
+  if (kind === 'fish') { faceTo(b, pond); a.face = pond; a.bite = T + rand(2.5, 6); a.tilt = 0.05; if (pond.frozen) iceHole(b); }
+  if (kind === 'shovel') { a.tilt = 0.14; PLAY.scoops = 0; }
+  if (kind === 'snowbud') { w.sb = makeSnowBud(b); w.done = T + 4.5; say(b, pick(['roll, roll, roll…', 'snow bud time!', 'building a friend']), 1500); }
+  if (Math.random() < 0.4 && kind !== 'snowbud') say(b, pick({ shovel: ['clearing the path!', 'scoop… and toss'], wood: ['timber time!', 'one log, coming up'], build: ['hammer time!', 'this wall goes here…'], fish: ['here, fishy fishy', 'nice and still…'], forage: ['ooh, ripe ones', 'one for the basket…'], cook: ['stir, stir, stir', 'smells so good'] }[kind]), 1500);
+  S.play('pop', { gain: 0.4 });
+}
+function stopWork(quiet) {
+  const b = drive.bud, w = PLAY.work; if (!w) return;
+  PLAY.work = null;
+  if (b) { holdTool(b, null); if (b.rig && b.rig.hole) b.rig.hole.visible = false; const t = b.rig && b.rig.tools.shovel; if (t && t.userData.lump) t.userData.lump.visible = false; }
+  if (w.kind === 'snowbud' && w.sb && T < w.done) { scene.remove(w.sb.g); fx.snowBuds.splice(fx.snowBuds.indexOf(w.sb), 1); }   // (walked off before it was made)
+  if (!quiet && b) b.syv -= 0.06;
+}
+function workTick(b, dt) {
+  const w = PLAY.work, a = w.a;
+  if (w.kind === 'snowbud') {
+    if (T > a.next) { b.syv -= 0.06; a.next = T + rand(0.5, 0.9); }
+    if (T > w.done) {
+      w.sb.grow = 1; w.sb.g.scale.setScalar(1);
+      const p = w.sb.g.position, ry = w.sb.g.rotation.y, id = `${b.data.id.slice(0, 12)}-${Date.now().toString(36)}`;
+      PLAY.sbs.set(id, w.sb); w.sb = null; stopWork(true);
+      say(b, pick(['meet my snow bud!', 'ta-da!', 'it looks just like me']), 1800); b.happyUntil = T + 1.5; S.play('chime', { gain: 0.4 });
+      saveChore('snowbud', { x: Math.round(p.x * 100) / 100, z: Math.round(p.z * 100) / 100, ry: Math.round(ry * 100) / 100, id });
+    }
+    return;
+  }
+  if (w.kind === 'shovel') {
+    // dig where you stand: the shovel's own target is kept just in front of you, so jobAct doesn't walk you off
+    a.goal = { x: b.x + Math.sin(b.heading) * 0.3, z: b.z + Math.cos(b.heading) * 0.3 };
+    const was = a.tossed; jobAct(b, a, dt); a.goal = { x: b.x + Math.sin(b.heading) * 0.3, z: b.z + Math.cos(b.heading) * 0.3 }; a.face = null;
+    if (!was && a.tossed && a.got > 0 && ++PLAY.scoops % 5 === 0) saveChore('snow');
+    if (a.tossed && !nearestSnow(b, 1.8) && (a.phase % 1) > 0.9) { stopWork(true); say(b, pick(['all clear here!', 'nice and tidy', 'next stretch!']), 1400); }
+    return;
+  }
+  if (w.kind === 'fish') {
+    jobAct(b, a, dt); a.until = Infinity;
+    if (a.caught && T > a.jerk + 0.6) { stopWork(true); takeLoad(b, 'fish'); }
+    return;
+  }
+  jobAct(b, a, dt); a.until = Infinity;
+  if (w.kind === 'wood' && T > w.t0 + 4.2) { stopWork(true); if (Math.random() < 0.5) say(b, pick(['timber!', 'that’s a good log', 'for the woodpile!']), 1500); takeLoad(b, 'log'); }
+  else if (w.kind === 'forage' && T > w.t0 + 3.4) { stopWork(true); say(b, pick(['a full basket!', 'berries for the soup']), 1400); takeLoad(b, 'berries'); }
+  else if (w.kind === 'build' && T > w.next) { w.next = T + 5; saveChore('build', { site: w.site.u.id }); }
+  else if (w.kind === 'cook' && T > w.next) { w.next = T + 7; saveChore('stir'); }
+}
+function takeLoad(b, kind) {
+  PLAY.load = kind; setTimeout(() => { if (PLAY.load === kind && drive.bud === b) carryLoad(b, kind); }, kind === 'fish' ? 0 : 50);
+  b.syv -= 0.08; S.play('pop', { gain: 0.4, rate: 1.1 });
+  const where = kind === 'log' ? (jobs.sites.length ? 'the woodpile at the works, or a house going up' : 'the woodpile at the works') : 'the soup pot in the square';
+  flashHint(`Take it to ${where}`);
+}
+function dropLoad(b, site) {
+  const kind = PLAY.load; PLAY.load = null; carryLoad(b, null); b.syv -= 0.08; S.play('pop', { gain: 0.4, rate: 0.8 });
+  PLAY.applied = PLAY.applied || { log: 0, food: 0 };
+  if (kind === 'log') {
+    if (site) { saveChore('log', { site: site.u.id }); say(b, pick(['for the new house!', 'there you go!']), 1400); }
+    else { jobs.logs++; PLAY.applied.log++; drawPile(); saveChore('log'); say(b, pick(['on the pile!', 'stacked!']), 1300); }
+  } else {
+    jobs.food++; PLAY.applied.food++; drawFood(); saveChore(FOOD_KIND[kind]);
+    const cook = buds.find((x) => x !== b && x.job === 'cook' && dist(x, jobs.pot) < 4);
+    if (cook) setTimeout(() => say(cook, pick(['thank you!', 'ooh, that’ll go in the soup', 'perfect!']), 1500), 500);
+  }
+}
+
+/* --- the ice --- */
+function stepOnIce(b) {
+  PLAY.skate = true; b.onIce = true;
+  const a = Math.atan2(b.z - pond.z, b.x - pond.x), r = pond.edge(a) * 0.55;
+  b.vx = (pond.x + Math.cos(a) * r - b.x) * 1.2; b.vz = (pond.z + Math.sin(a) * r - b.z) * 1.2;   // a little push off onto it
+  say(b, pick(['wheee, ice!', 'skating time!', 'look, no feet!']), 1400); S.play('boing', { gain: 0.35 });
+  flashHint(COARSE ? 'Slide with the left thumb · tap Twirl to spin' : 'Slide with WASD · Space to twirl · step off at the edge');
+}
+function stepOffIce() {
+  const b = drive.bud; PLAY.skate = false; if (!b) return; b.onIce = false;
+  const a = Math.atan2(b.z - pond.z, b.x - pond.x), r = pond.edge(a) + 1.0;
+  b.x = pond.x + Math.cos(a) * r; b.z = pond.z + Math.sin(a) * r; b.vx = b.vz = 0; takeOff(b, JUMP_V * 0.6);
+}
+// steering while you work (you stay put; walk off to stop) or skate (barely any grip: you glide, and drift on)
+function playSteer(b, vx, vz, m, dt) {
+  if (PLAY.work) {
+    if (m > 0.25 && !(PLAY.work.kind === 'snowbud' && T < PLAY.work.t0 + 0.4)) { stopWork(); return false; }
+    b.vx = b.vz = 0; b.hopPhase = 0; workTick(b, dt); return true;
+  }
+  if (!PLAY.skate) return false;
+  if (!pond.frozen || !pond.group || !pond.group.visible) { stepOffIce(); return false; }
+  moveSmoothly(b, vx * 1.35, vz * 1.35, dt, m > 0.1 ? 1.4 : 0.25);
+  const sp = Math.hypot(b.vx, b.vz);
+  if (PLAY.spin > 0) { PLAY.spin -= dt; b.heading += dt * 11; } else if (sp > 0.3) b.heading += angleTo(b.heading, Math.atan2(b.vx, b.vz)) * Math.min(1, dt * 5);
+  b.hopPhase = 0;
+  // the bank is soft: you bump off it and slide back in
+  const a = Math.atan2(b.z - pond.z, b.x - pond.x), e = pond.edge(a) * 0.9, r = Math.hypot(b.x - pond.x, b.z - pond.z);
+  if (r > e) {
+    const nx = Math.cos(a), nz = Math.sin(a), out = b.vx * nx + b.vz * nz;
+    b.x = pond.x + nx * e; b.z = pond.z + nz * e;
+    if (out > 0) { b.vx -= 1.6 * out * nx; b.vz -= 1.6 * out * nz; if (out > 1.2) { b.syv -= 0.08; S.play('tick', { gain: 0.3, rate: 1.6 }); } }
+  }
+  if (sp > 1.4 && Math.random() < dt * 4) puffAt(b.x - b.vx * 0.12, 0.12, b.z - b.vz * 0.12, '#EAF4FA', 1, 0.6);
+  return true;
+}
+
+/* --- snow buds, the same for everyone --- */
+function knockSnowBud(id) {
+  const sb = PLAY.sbs.get(id), b = drive.bud; if (!sb) return;
+  const p = sb.g.position; puffAt(p.x, 0.5, p.z, '#F7FAFD', 8, 1.4); S.play('crunch', { gain: 0.5, rate: 0.8 });
+  scene.remove(sb.g); const i = fx.snowBuds.indexOf(sb); if (i >= 0) fx.snowBuds.splice(i, 1); PLAY.sbs.delete(id);
+  if (b) { b.syv -= 0.1; say(b, pick(['oops!', 'boom!', 'sorry, snow bud!']), 1300); }
+  saveChore('unsnowbud', { id });
+}
+function syncSnowBuds(list) {
+  const want = new Map((wx.cover > 0.3 ? list || [] : []).map((s) => [s.id, s]));
+  for (const [id, sb] of PLAY.sbs) if (!want.has(id) && !(PLAY.mine && PLAY.mine.has(id))) { scene.remove(sb.g); const i = fx.snowBuds.indexOf(sb); if (i >= 0) fx.snowBuds.splice(i, 1); PLAY.sbs.delete(id); }
+  for (const [id, s] of want) {
+    if (PLAY.sbs.has(id)) continue;
+    const sb = makeSnowBud({ x: s.x, z: s.z, heading: 0, width: 0 }); sb.g.position.set(s.x, 0, s.z); sb.g.rotation.y = s.ry || 0; sb.grow = 1; sb.g.scale.setScalar(1);
+    PLAY.sbs.set(id, sb);
+  }
+}
+
+/* --- going inside --- */
+function goInside(h, u) {
+  const b = drive.bud; if (b) { say(b, pick(['knock knock!', 'coming in!', 'hello-o?']), 1200); b.syv -= 0.08; }
+  u.bounce = 0.6; S.play('pop', { gain: 0.5, rate: 0.9 });
+  try { sessionStorage.setItem('bud.walkBack', h.id); } catch (e) {}
+  setTimeout(() => { location.href = `/house?of=${encodeURIComponent(h.id)}&k=${u.kind}`; }, 450);
+}
+// back out of a house you went into while walking: you come out of its front door, still walking
+function walkBackOut() {
+  let id = null; try { id = sessionStorage.getItem('bud.walkBack'); sessionStorage.removeItem('bud.walkBack'); } catch (e) {}
+  const b = myBud(), h = id && TOWN && TOWN.homes.find((x) => x.id === id && !x.gone);
+  if (!b || !h) return;
+  const go = (n) => { if (canDrive(b)) { b.x = h.lane.x0; b.z = h.lane.z0; b.heading = Math.atan2(h.lane.x0 - h.x, h.lane.z0 - h.z); startDrive(); drive.turnTo = b.heading + Math.PI; } else if (n < 10) setTimeout(() => go(n + 1), 500); };
+  setTimeout(() => go(0), 600);
+}
+
+/* --- the notice board --- */
+function boardNotes() {
+  const notes = [];
+  if (snowLeft() > 4) notes.push({ task: 'shovel', need: 2, text: 'The paths are snowed in. Grab a shovel and clear a stretch.', short: 'Clear a stretch of path' });
+  for (const s of jobs.sites) notes.push({ task: 'build', site: s, need: 2, text: `${s.name ? s.name + '’s' : 'A newcomer’s'} house is going up (${Math.round(siteProgress(s.u) * 100)}% done). Lend a hammer, or bring it a log.`, short: `Help build ${s.name ? s.name + '’s' : 'the new'} house` });
+  notes.push({ task: 'food', need: 1, text: jobs.food < 5 ? 'The soup pot is running low! Catch a fish at the pond or pick some berries.' : 'Bring the soup pot a fish or some berries.', short: 'Bring the soup pot some food' });
+  notes.push({ task: 'wood', need: 1, text: jobs.logs < 6 ? 'The woodpile is low. Chop a log and stack it at the works.' : 'Chop a log for the woodpile at the works.', short: 'Stack a log on the woodpile' });
+  notes.push({ task: 'cook', need: 1, text: 'Give the soup a good stir so it doesn’t stick.', short: 'Stir the soup' });
+  if (wx.cover > 0.5) notes.push({ task: 'snowbud', need: 1, text: 'Make a snow bud somewhere everyone can see it.', short: 'Make a snow bud' });
+  return notes;
+}
+function openBoard() {
+  if (photo || game) return;
+  closeComposer(); closeCard(); card.dataset.play = 'board';
+  document.getElementById('cardName').textContent = 'Notice board';
+  document.getElementById('cardSub').textContent = 'What the town needs today. Pin a note and your bud takes it on.';
+  cardBody.textContent = '';
+  boardNotes().forEach((n, i) => {
+    const row = el('div', 'bnote'), pinned = PLAY.task && PLAY.task.task === n.task && (n.task !== 'build' || PLAY.task.site === n.site);
+    row.style.setProperty('--paper', PAPERS[i % PAPERS.length]);
+    row.append(el('p', null, n.text));
+    const btn = el('button', 'btn' + (pinned ? '' : ' primary'), pinned ? 'Pinned ✓' : 'Take this on'); btn.type = 'button'; btn.disabled = pinned;
+    btn.addEventListener('click', () => { pinTask(n); closeCard(); });
+    row.append(btn); cardBody.append(row);
+  });
+  const c = PLAY.chores;
+  if (c && c.by.length) {
+    const box = el('section', 'who'); box.append(el('h3', 'sec', 'Helped today'));
+    for (const p of c.by.slice(0, 8)) { const line = el('p'); line.append(el('b', null, p.id === (myBud() || { data: {} }).data.id ? 'You' : p.name), document.createTextNode(' ' + Object.entries(p.counts).map(([k, n]) => `${CHORE_ICON[k] || ''}${n}`).join('  '))); box.append(line); }
+    cardBody.append(box);
+  } else cardBody.append(el('p', 'muted', 'Nobody has helped out yet today. Be the first!'));
+  card.hidden = false; card.scrollTop = 0; S.play('pop', { gain: 0.5 }); showPlayAction();
+}
+function pinTask(n) {
+  PLAY.task = { ...n, got: 0 }; S.play('chime', { gain: 0.4 });
+  const b = drive.bud; if (b) { say(b, pick(['on it!', 'leave it to me!', 'ooh, a job!']), 1400); b.syv -= 0.1; }
+  showTask();
+}
+function showTask() {
+  const t = PLAY.task; taskChip.hidden = !t || !drive.on;
+  if (t) taskChip.textContent = `📌 ${t.short}${t.need > 1 ? ` (${t.got}/${t.need})` : ''}`;
+}
+// where the pinned task wants you now: a marker floats there
+function taskSpot(b) {
+  const t = PLAY.task; if (!t) return null;
+  if (PLAY.load === 'log') { const s = t.task === 'build' ? t.site : null; return s ? s.pile : jobs.pile; }
+  if (PLAY.load) return jobs.pot;
+  if (t.task === 'build') return t.site.centre;
+  if (t.task === 'cook') return jobs.pot;
+  if (t.task === 'shovel') return nearestSnow(b, Infinity);
+  const near = (f) => obstacles.filter(f).sort((p, q) => dist(b, p) - dist(b, q))[0];
+  if (t.task === 'wood') return near((o) => o.tree && !o.picks && Math.hypot(o.x, o.z) < WALK_R);
+  if (t.task === 'food') { const bush = near((o) => o.picks && Math.hypot(o.x, o.z) < WALK_R); return pond.group && pond.group.visible && !pond.frozen && (!bush || dist(b, pond) < dist(b, bush)) ? pond : bush; }
+  return null;
+}
+function taskProgress(chore, o) {
+  const t = PLAY.task; if (!t) return;
+  const hit = { snow: 'shovel', log: o.site ? 'build' : 'wood', build: 'build', fish: 'food', berries: 'food', stir: 'cook', snowbud: 'snowbud' }[chore];
+  const ok = hit === t.task && (t.task !== 'build' || t.site.u.id === o.site) || (t.task === 'wood' && chore === 'log');
+  if (!ok) return;
+  if (++t.got < t.need) { showTask(); return; }
+  PLAY.task = null; showTask();
+  const b = drive.bud; S.play('chime'); S.play('sparkle', { gain: 0.5 });
+  if (b) { b.happyUntil = T + 2; b.syv -= 0.15; say(b, pick(['done!', 'job done!', 'all finished!']), 1500); }
+  const thank = (t.task === 'build' && buds.find((x) => x.data.id === t.site.u.id && x.placed && !x.gameHidden)) || buds.filter((x) => x !== b && x.placed && !x.gameHidden && b && dist(x, b) < 10).sort((p, q) => dist(p, b) - dist(q, b))[0];
+  if (thank) setTimeout(() => { say(thank, pick(['thank you!!', 'you’re the best!', 'the town thanks you!', 'yay, thank you!']), 1800); thank.syv -= 0.12; thank.happyUntil = T + 1.5; }, 700);
+  flashHint('Task done! The notice board has more.');
+}
+function flashHint(text) { hint.textContent = text; hint.classList.remove('gone'); clearTimeout(drive.hintT); drive.hintT = setTimeout(hideHint, 5000); }
+
+/* --- the storehouse --- */
+function openStorehouse() {
+  if (photo || game) return;
+  closeComposer(); closeCard(); card.dataset.play = 'store';
+  const shelf = (island && island.shelf) || {}, max = (island && island.shelfMax) || 0, n = Object.values(shelf).reduce((a, v) => a + (v || 0), 0);
+  document.getElementById('cardName').textContent = 'The storehouse';
+  document.getElementById('cardSub').textContent = `The shared store: everyone’s. ${n} of ${max} spaces used.`;
+  cardBody.textContent = '';
+  const grid = el('div', 'stock');
+  const kinds = Object.keys(shelf).filter((k) => shelf[k] > 0);
+  for (const k of kinds) { const s = el('div', 'slot'); s.append(el('span', 'ic', GOOD_ICON[k] || '📦'), el('span', 'nm', k), el('span', 'ct', `×${shelf[k]}`)); grid.append(s); }
+  cardBody.append(kinds.length ? grid : el('p', 'muted', 'The shelves are bare right now.'));
+  const me = island && island.agents && myBud() && island.agents[myBud().data.id];
+  if (me) {
+    const bag = Object.entries(me.bag || {}).filter(([, v]) => v > 0);
+    const p = el('p'); p.append(el('b', null, `${nameOf(myBud())}’s bag: `), document.createTextNode(bag.length ? bag.map(([k, v]) => `${GOOD_ICON[k] || ''} ${v} ${k}`).join(', ') : 'empty')); cardBody.append(p);
+    if (me.chest) cardBody.append(el('p', 'muted', `And ${me.chest} thing${me.chest === 1 ? '' : 's'} in its chest at home.`));
+  }
+  const busy = buds.filter((x) => x.agent && (x.agent.act === 'store' || x.agent.act === 'take')).map(nameOf);
+  if (busy.length) cardBody.append(el('p', 'muted', `${busy.join(' and ')} ${busy.length === 1 ? 'was' : 'were'} just here.`));
+  card.hidden = false; card.scrollTop = 0; S.play('pop', { gain: 0.5 }); showPlayAction();
+}
+
+/* --- saving, and what everyone else did --- */
+function saveChore(kind, o = {}) {
+  if (kind === 'snowbud') (PLAY.mine || (PLAY.mine = new Set())).add(o.id);
+  taskProgress(kind, o);
+  api('POST', '/api/world', { chore: { kind, ...o } }).then((r) => { if (r && r.chores) applyChores(r.chores); }).catch(() => {});
+}
+function applyChores(c) {
+  PLAY.chores = c;
+  const t = c.tally || {}, food = (t.fish || 0) + (t.berries || 0);
+  if (!PLAY.applied || PLAY.applied.day !== c.day) PLAY.applied = { day: c.day, log: 0, food: 0 };
+  const dl = (t.log || 0) - PLAY.applied.log, df = food - PLAY.applied.food;
+  // (logs taken to a house going up count toward the house, not the pile: the server keeps them apart in help)
+  const toSites = Object.values(c.help || {}).reduce((a, v) => a + v, 0) - (t.build || 0);
+  const pileLogs = Math.max(0, dl - Math.max(0, Math.round(toSites / 2) - (PLAY.applied.siteLogs || 0)));
+  PLAY.applied.siteLogs = Math.max(0, Math.round(toSites / 2));
+  if (dl > 0) { jobs.logs += pileLogs; PLAY.applied.log = t.log || 0; }
+  if (df > 0) { jobs.food += df; PLAY.applied.food = food; }
+  jobs.help = c.help || {};
+  if (jobs.pot) { drawFood(); drawPile(); }
+  syncSnowBuds(c.snowbuds);
+}
+
+/* --- every frame --- */
+let playAt = 0;
+function playTick(dt) {
+  ballsTick(dt);
+  const b = drive.on ? drive.bud : null;
+  if (!b) {
+    if (PLAY.work || PLAY.load || PLAY.skate) { const m = myBud(); PLAY.work = null; PLAY.load = null; PLAY.skate = false; if (m) { m.onIce = false; holdTool(m, null); carryLoad(m, null); } }
+    if (!actBtn.hidden) { actBtn.hidden = true; actBtn.dataset.label = ''; }
+    if (!ballBtn.hidden) ballBtn.hidden = true;
+    if (!taskChip.hidden) taskChip.hidden = true;
+    if (PLAY.marker) PLAY.marker.visible = false;
+    if (card.hidden) delete card.dataset.play;
+    return;
+  }
+  if (card.hidden) delete card.dataset.play;
+  // its tool and its load show while you use them (jobsTick only shows them for a bud's own job)
+  if (b.rig) { b.rig.g.visible = !!PLAY.work && !!b.rig.tool; b.rig.carry.visible = !!PLAY.load; }
+  const doing = PLAY.work ? PLAY_TAGS[PLAY.work.kind] : PLAY.load ? { log: '🪵 carrying a log', fish: '🐟 carrying a fish', berries: '🫐 carrying berries' }[PLAY.load] : PLAY.skate ? '⛸️ skating' : '';
+  if (!b.agent && (b.tag.dataset.doing || '') !== doing) b.tag.dataset.doing = doing;
+  if (T > playAt) { playAt = T + 0.15; PLAY.action = b.y > 0.3 ? PLAY.action : findPlayAction(b); showPlayAction(); }
+  if (taskChip.hidden === !!PLAY.task) showTask();
+  if (ballBtn.hidden === canThrow(b)) { ballBtn.hidden = !canThrow(b); if (!ballBtn.hidden && !ballBtn.dataset.set) { ballBtn.dataset.set = 1; ballBtn.innerHTML = COARSE ? '❄️' : '❄️ Snowball <kbd>F</kbd>'; } }
+  // the marker over where the pinned task wants you
+  const spot = taskSpot(b);
+  if (spot && !PLAY.marker) {
+    const m = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.6, 4), new THREE.MeshBasicMaterial({ color: 0xFFD34D, transparent: true, opacity: 0.92, depthTest: false }));
+    m.rotation.x = Math.PI; m.renderOrder = 9; scene.add(m); PLAY.marker = m;
+  }
+  if (PLAY.marker) {
+    const far = spot && dist(b, spot) > 2.2; PLAY.marker.visible = !!far;
+    if (far) { PLAY.marker.position.set(spot.x, 3.1 + Math.sin(T * 3) * 0.2, spot.z); PLAY.marker.rotation.y += dt * 2; }
+  }
+}
+
+/* --- snowballs: buds throw them at each other when there's snow on the ground (the 'snowball' activity), and so can you --- */
+const balls = [], ballGeo = new THREE.SphereGeometry(0.12, 10, 8), ballMat = new THREE.MeshStandardMaterial({ color: toLinear('#F7FAFD'), roughness: 0.8 });
+function throwSnowball(from, to) {
+  const fwd = { x: Math.sin(from.heading), z: Math.cos(from.heading) }, miss = Math.random() < (from.driven ? 0.12 : 0.3);
+  const x0 = from.x + fwd.x * from.width * 0.45, z0 = from.z + fwd.z * from.width * 0.45, y0 = from.y + from.height * 0.7;
+  // aim where it's going to be (roughly), and sometimes just wide
+  const lead = 0.35, tx = to.x + (to.vx || 0) * lead + (miss ? rand(-1.2, 1.2) : 0), tz = to.z + (to.vz || 0) * lead + (miss ? rand(-1.2, 1.2) : 0);
+  const d = Math.hypot(tx - x0, tz - z0), dur = clamp(d / 8, 0.35, 1.1);
+  const m = new THREE.Mesh(ballGeo, ballMat); m.position.set(x0, y0, z0); scene.add(m);
+  balls.push({ m, x0, y0, z0, tx, tz, ty: to.height * 0.5, dur, t: 0, from, to });
+  S.play('pop', { gain: 0.25 * near(from), rate: 1.5 });
+}
+function ballsTick(dt) {
+  for (let i = balls.length - 1; i >= 0; i--) {
+    const b = balls[i]; b.t += dt; const k = Math.min(1, b.t / b.dur);
+    b.m.position.set(b.x0 + (b.tx - b.x0) * k, b.y0 + (b.ty - b.y0) * k + Math.sin(k * Math.PI) * (0.6 + b.dur * 1.4), b.z0 + (b.tz - b.z0) * k);
+    if (k < 1) continue;
+    scene.remove(b.m); balls.splice(i, 1);
+    const t = b.to, hit = t && t.placed && !t.gameHidden && Math.hypot(t.x - b.tx, t.z - b.tz) < t.width * 0.5 + 0.3;
+    puffAt(b.m.position.x, b.m.position.y, b.m.position.z, '#F7FAFD', hit ? 6 : 4, hit ? 1.2 : 0.9);
+    S.play('crunch', { gain: 0.35 * near(t || b.from), rate: hit ? 1.3 : 1.6 });
+    if (!hit) continue;
+    t.syv -= 0.14; t.happyUntil = T + 1;
+    if (Math.random() < 0.45) say(t, pick(['hey!!', 'got me!', 'brr, cold!', 'oh you’re gonna get it', 'pfff, snow in my eye']), 1200);
+    if (Math.random() < 0.3) setTimeout(() => say(b.from, pick(['bullseye!', 'gotcha!', 'hehe']), 1000), 300);
+    // hit a bud that isn't already in a fight (yours, while you walk it): it turns round and throws one back
+    if (b.from.driven && !t.driven && !(t.act && t.act.kind === 'snowball') && !t.data.isMe) {
+      setTimeout(() => { if (!t.placed || t.gameHidden || t.driven) return; t.heading = Math.atan2(b.from.x - t.x, b.from.z - t.z); t.syv += 0.08; setTimeout(() => { t.syv -= 0.1; throwSnowball(t, b.from); }, 500); }, rand(700, 1400));
+    }
+  }
+}
+// F (or the snowball button on a phone): scoop and throw, at whoever you're looking at, or just out ahead
+const ballBtn = document.getElementById('ballBtn');
+const canThrow = (b) => wx.cover > 0.5 && wx.rain < 0.2 && !PLAY.load && !PLAY.work && !PLAY.skate && b.y === 0;
+function throwMine() {
+  const b = drive.on && drive.bud; if (!b || !canThrow(b) || T < (PLAY.thrownAt || 0) + 0.7) return;
+  PLAY.thrownAt = T;
+  const foe = snowballTarget(b), fx = -Math.sin(cam.yaw), fz = -Math.cos(cam.yaw);
+  const to = foe || { x: b.x + fx * 6, z: b.z + fz * 6, vx: 0, vz: 0, height: 0.2, width: 0, placed: false };
+  b.heading = Math.atan2(to.x - b.x, to.z - b.z); b.syv += 0.06;
+  setTimeout(() => { b.syv -= 0.1; throwSnowball(b, to); }, 220);
+}
+ballBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); throwMine(); });
+function snowballTarget(b) {
+  let best = null, bs = 7.5;
+  for (const o of buds) {
+    if (o === b || !o.placed || o.gameHidden || o.state === 'drop') continue;
+    const dx = o.x - b.x, dz = o.z - b.z, d = Math.hypot(dx, dz); if (d < 1.2 || d > 7.5) continue;
+    const off = Math.abs(angleTo(Math.atan2(dx, dz), Math.atan2(-Math.sin(cam.yaw), -Math.cos(cam.yaw))));   // where you're looking
+    if (off > 0.6) continue;
+    const sc = d + off * 6; if (sc < bs) { bs = sc; best = o; }
+  }
+  return best;
 }
 
 /* ---------------- loop ---------------- */
@@ -6092,6 +6585,7 @@ function frame(now) {
   weatherTick(dt);
   townTick(dt);
   jobsTick(dt);
+  playTick(dt);
   updateFriendTree();
   for (const c of clouds) {
     c.a += c.sp * dt * (1 + wx.wind * 3);
@@ -6229,6 +6723,8 @@ function showCenter(title, text, linkText, href = '/') {
   // back from the Rock: your bud is just off the ferry, at the head of the dock
   dinnerStart();
   // while this page is in front of someone it asks every half minute, which is also what quickens the island's turns
+  if (world.chores) applyChores(world.chores);
+  walkBackOut();
   setIsland(world.island); setInterval(() => { if (document.visibilityState === 'visible') refreshIsland(); }, 30e3);
   if (FROM_FAR && mine && TOWN && !dinner.stage) {
     mine.x = 0.3; mine.z = WALK_R - 1; mine.heading = Math.PI; mine.timer = 4;
