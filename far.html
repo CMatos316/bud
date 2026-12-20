@@ -1482,7 +1482,8 @@ function endPeek() {
    that he sits at his table when you visit. Remembered in this browser, like meeting Wick. */
 const trip = { phase: null, reunited: false };   // phase: 'hear' (it's taking the news in), 'follow', 'scene', 'tea'
 try { trip.reunited = localStorage.getItem('bud.reunited') === '1'; } catch (e) { /* private mode */ }
-const WICK_SEAT = { x: 0.85, z: 0.05 }, GLOAM_SEAT = { x: -1.3, z: -0.2 };
+// (both clear of the table, which pushes anyone walking within about 1.5 of its middle away)
+const WICK_SEAT = { x: 1.2, z: 0.3 }, GLOAM_SEAT = { x: -1.45, z: 0.6 };
 let wickBud = null;
 const WICK_SHAPE = (() => {
   const r = [];
@@ -1505,7 +1506,10 @@ const obstaclesIn = (a) => (a === 'in' ? roomObstacles : a === 'hollow' ? hollow
 // a step toward a spot; true once it's there
 function stepTo(b, goal, dt, speed = 3.2) {
   const dx = goal.x - b.x, dz = goal.z - b.z, d = Math.hypot(dx, dz);
-  if (d < 0.12) { b.moving = lerp(b.moving, 0, Math.min(1, dt * 8)); return true; }
+  // if something is in the way and it stops getting any closer, it stops there instead of walking on the spot
+  if (b.stepGoal !== goal) { b.stepGoal = goal; b.stepBest = d; b.stepT = 0; }
+  if (d < b.stepBest - 0.05) { b.stepBest = d; b.stepT = 0; } else b.stepT += dt;
+  if (d < 0.12 || b.stepT > 0.8) { b.moving = 0; return true; }
   const k = Math.min(speed * dt, d), p = { x: b.x + dx / d * k, z: b.z + dz / d * k };
   if (b === gloam && gloamAt.area === area) { pushOut(obstaclesIn(area), p, 0.7); if (!walkable(p.x, p.z)) { p.x = b.x + dx / d * k; p.z = b.z + dz / d * k; } }
   b.x = p.x; b.z = p.z; b.heading += angleTo(b.heading, Math.atan2(dx, dz)) * Math.min(1, dt * 8); b.moving = lerp(b.moving, 1, Math.min(1, dt * 8));
@@ -1515,7 +1519,8 @@ function stepTo(b, goal, dt, speed = 3.2) {
 function bringGloam() {
   if (!gloam || trip.phase !== 'follow') return;
   const bx = me.x - Math.sin(me.heading) * 1.6 + Math.cos(me.heading) * 0.6, bz = me.z - Math.cos(me.heading) * 1.6 - Math.sin(me.heading) * 0.6;
-  const ok = walkable(bx, bz); gloam.x = ok ? bx : me.x + 0.9; gloam.z = ok ? bz : me.z + 0.9; gloam.heading = me.heading; gloam.goal = null; gloam.root.visible = gloamAt.area === area;
+  const spots = [[bx, bz], [me.x - 1.1, me.z - 0.6], [me.x + 1.1, me.z - 0.6], [me.x - 1.2, me.z], [me.x + 1.2, me.z]], ok = spots.find(([x, z]) => walkable(x, z)) || [me.x, me.z - 1];
+  gloam.x = ok[0]; gloam.z = ok[1]; gloam.heading = me.heading; gloam.goal = null; gloam.root.visible = gloamAt.area === area;
 }
 function followTick(dt) {
   if (!gloam) return;
