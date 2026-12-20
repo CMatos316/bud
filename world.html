@@ -2791,8 +2791,11 @@ function drawBuildings() {
   const at = (x, z, ry, make, r = 1.1) => { const b = new THREE.Group(); make(b); b.position.set(x, 0, z); b.rotation.y = ry; g.add(b); const o = { x, z, r }; obstacles.push(o); obs.push(o); };
   const frame = (b, w, d, h) => { for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.add(TBOX(0.09, h, 0.09, wood, sx * w / 2, h / 2, sz * d / 2)); for (const sz of [-1, 1]) b.add(TBOX(w, 0.08, 0.08, wood, 0, h, sz * d / 2)); b.add(TBOX(0.5, 0.36, 0.05, townMat('#FFE98A'), 0, 0.6, d / 2 + 0.05)); };
   // A flag says whose a building is: its owner's roof colour, or white for everyone's. A yellow board means a fee; a red bar, closed.
+  // The pole stands on the ground just past the building's roof edge ([x, height] per building), so it never hangs in the air.
+  const FLAG_POLE = { storehouse: [1.25, 2.6], workshop: [1.12, 2.3], hall: [1.48, 2.9], stall: [1.0, 2.3], teahouse: [1.25, 2.3], garden: [1.05, 1.6] };
   const mark = (k) => (b) => { const info = B[k]; if (!info || typeof info !== 'object' || k === 'lamp') return; const own = info.owner && town.homes.get(info.owner);
-    b.add(TBOX(0.05, 1.2, 0.05, dark, 1.05, 2.0, -0.5), TBOX(0.52, 0.32, 0.03, own ? own.roof : townMat('#FFFFFF'), 1.33, 2.42, -0.5));
+    const [px, ph] = FLAG_POLE[k] || [1.25, 2.6];
+    b.add(TBOX(0.06, ph, 0.06, dark, px, ph / 2, -0.5), TBOX(0.52, 0.32, 0.03, own ? own.roof : townMat('#FFFFFF'), px + 0.28, ph - 0.18, -0.5));
     if (info.mode === 'fee') b.add(TBOX(0.07, 0.7, 0.07, dark, -1.15, 0.35, 0.98), TBOX(0.5, 0.34, 0.06, townMat('#FFE98A'), -1.15, 0.82, 1.05));
     if (info.mode === 'closed') b.add(TBOX(1.0, 0.1, 0.06, townMat('#C8553D'), 0, 0.55, 1.05)); };
   const SPOT = { storehouse: [W.x - 1.0, W.z - 0.9, 0.5], workshop: [W.x + 1.0, W.z - 0.6, -0.4], hall: [W.x, W.z + 1.2, 0], stall: [E.x - 0.9, E.z + 0.4, 0.3], teahouse: [E.x + 0.8, E.z - 0.7, -0.5], garden: [s.well.x + 2.0, s.well.z + 0.4, 0.2] };
