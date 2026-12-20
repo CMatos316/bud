@@ -1007,10 +1007,15 @@ function flower(r, x, y, z) {
   flowerGeo = flowerGeo || new THREE.SphereGeometry(0.09, 7, 5);
   const m = new THREE.Mesh(flowerGeo, townMat(FLOWER_COLS[Math.floor(r() * FLOWER_COLS.length)])); m.position.set(x, y, z); seasonal.flowers.push(m); return m;
 }
-// A newcomer's home is built over their first few days: the town's builders put it up where everyone can see,
-// walls rising, then the roof, inside a scaffold. (It used to be a tent until the house simply appeared.)
-// ?build=<bud id> shows that bud's home half built, to preview it.
+// A newcomer's home is built in front of you: the town's builders put it up where everyone can see, walls rising,
+// then the roof, inside a scaffold, and when the walls reach the top the scaffold comes down and the house is done
+// (you can go in). The build plays out while you're watching (BUILD_SECS of looking at the island, quicker when
+// buds or you lend a hammer), so the first time you come onto the island you see it go up; how far it has got is
+// kept in this browser. A home more than NEW_HOME_MS old is simply standing.
+// ?build=<bud id> shows that bud's home half built, and finishes it, to preview it.
 const NEW_HOME_MS = 3 * 864e5;
+const BUILD_SECS = 150;
+const buildKey = (id) => 'bud.build.' + id;
 const BUILD_PREVIEW = params.get('build');
 function makeHome(h) {
   const r = seeded('home:' + h.id), g = new THREE.Group();
@@ -1024,7 +1029,8 @@ function makeHome(h) {
     door: townMat(HOME_DOORS[Math.floor(r() * HOME_DOORS.length)]),
   };
   HOME_SHAPES[kind](g, r, u);
-  if (building) buildingSite(u, h, age);
+  let built = null; try { built = localStorage.getItem(buildKey(h.id)); } catch (e) {}
+  if (building && (built !== 'done' || BUILD_PREVIEW === h.id)) buildingSite(u, h, BUILD_PREVIEW === h.id ? 0.45 : Number(built) || 0.06);
   // out front: a mailbox in the roof's color, a few flowers either side of the path, maybe a bush
   const side = r() < 0.5 ? -1 : 1; u.side = side;
   g.add(TBOX(0.07, 0.75, 0.07, townMat(WOOD), side * 0.95, 0.375, 1.2));
@@ -5850,12 +5856,13 @@ function findSites() {
     jobs.sites.push({ u, h, spots, pile, centre: { x: h.x, z: h.z }, name: bud ? nameOf(bud) : null });
   }
 }
-function siteProgress(u) { return Math.min(0.97, u.site.base + u.site.extra + Math.min(0.6, ((jobs.help && jobs.help[u.id]) || 0) * 0.015)); }   // (jobs.help: hammering and logs from people walking their buds, saved for everyone)
-function buildingSite(u, h, age) {
+function siteProgress(u) { return Math.min(1, u.site.base + u.site.extra + Math.min(0.6, ((jobs.help && jobs.help[u.id]) || 0) * 0.015)); }   // (jobs.help: hammering and logs from people walking their buds, saved for everyone)
+function buildingSite(u, h, base) {
   const g = u.group, box = new THREE.Box3().setFromObject(g), H = box.max.y;
   const plane = new THREE.Plane(new THREE.Vector3(0, -1, 0), H * 0.1);
   const cut = (m) => { if (m.userData.cut) return m; m.clippingPlanes = [plane]; m.side = THREE.DoubleSide; m.userData.cut = true; return m; };
-  g.traverse((o) => { if (!o.isMesh) return; o.userData.roof = false; o.material = o.material === u.wall || o.material === u.roof ? cut(o.material) : cut(o.material.clone()); });
+  const roofs = [];
+  g.traverse((o) => { if (!o.isMesh) return; if (o.userData.roof) roofs.push(o); o.userData.roof = false; o.material = o.material === u.wall || o.material === u.roof ? cut(o.material) : cut(o.material.clone()); });
   // the slab it stands on, and a scaffold round it
   const stone = townMat('#B9B2A6'), pole = townMat('#B98A5E'), top = H + 0.25;
   const x0 = Math.max(-1.42, box.min.x - 0.12), x1 = Math.min(1.42, box.max.x + 0.12), z0 = Math.max(-1.28, box.min.z - 0.12), z1 = Math.min(1.45, box.max.z + 0.12);
@@ -5865,10 +5872,35 @@ function buildingSite(u, h, age) {
   for (const y of [0.95, Math.min(top - 0.05, 1.9)]) { sc.add(TBOX(x1 - x0, 0.05, 0.06, pole, (x0 + x1) / 2, y, z0)); for (const x of [x0, x1]) sc.add(TBOX(0.06, 0.05, z1 - z0, pole, x, y, (z0 + z1) / 2)); }
   sc.add(TBOX(x1 - x0, 0.05, 0.06, pole, (x0 + x1) / 2, Math.min(top - 0.05, 1.9), z1));
   g.add(sc);
-  u.site = { H, plane, base: clamp(age / NEW_HOME_MS, 0.06, 0.95), extra: 0, scaffold: sc, pile: null };
+  u.site = { H, plane, base: clamp(base, 0.06, 0.99), extra: 0, scaffold: sc, pile: null, roofs, saved: 0 };
 }
-function siteTick() {
-  for (const s of jobs.sites) { const u = s.u; u.site.plane.constant = u.site.H * u.scale * siteProgress(u) + 0.01; }
+// the walls rise while someone's watching; at the top the house is finished
+function siteTick(dt) {
+  for (const s of jobs.sites.slice()) {
+    const u = s.u, st = u.site;
+    if (!document.hidden) st.base = Math.min(1, st.base + dt / BUILD_SECS);
+    const p = siteProgress(u);
+    st.plane.constant = st.H * u.scale * p + 0.01;
+    if (p >= 1) { finishSite(s); continue; }
+    if (BUILD_PREVIEW !== u.id && T > st.saved + 2) { st.saved = T; try { localStorage.setItem(buildKey(u.id), String(Math.min(0.99, p))); } catch (e) {} }
+  }
+}
+function finishSite(s) {
+  const u = s.u, st = u.site, g = u.group;
+  g.remove(st.scaffold); if (st.pile) g.remove(st.pile);
+  g.traverse((o) => { if (o.isMesh && o.material && o.material.userData.cut) { o.material.clippingPlanes = null; o.material.side = THREE.FrontSide; o.material.userData.cut = false; o.material.needsUpdate = true; } });
+  for (const o of st.roofs) o.userData.roof = true;
+  addRoofSnow(g); applySeason();
+  u.site = null; u.bounce = 1;
+  jobs.sites = jobs.sites.filter((x) => x !== s);
+  for (const b of buds) if (b.jw && b.jw.site === s) b.jw.site = null;
+  if (BUILD_PREVIEW !== u.id) try { localStorage.setItem(buildKey(u.id), 'done'); } catch (e) {}
+  const c = s.u.group.position;
+  for (let k = 0; k < 14; k++) puffAt(c.x + rand(-1.2, 1.2), rand(0.4, 2.2), c.z + rand(-1.2, 1.2), pick(['#FFE07A', '#FF9EBB', '#FFFFFF', '#B9A6FF']), 3);
+  const owner = buds.find((b) => b.data.id === u.id);
+  for (const b of buds) if (b.state === 'act' && b.act && b.act.site === s) { b.act.site = null; b.act.until = Math.min(b.act.until, T + 0.5); }
+  if (PLAY.work && PLAY.work.kind === 'build' && PLAY.work.site === s) { stopWork(true); if (drive.bud) say(drive.bud, 'all done!', 1600); }
+  if (owner) say(owner, 'my house is ready!', 2400);
 }
 
 /* --- who does what --- */
@@ -5998,7 +6030,7 @@ function deliver(bud, kind) {
   const to = kind === 'log' ? (site ? site.pile : { x: jobs.pile.x + 1.1, z: jobs.pile.z + 0.9 }) : { x: jobs.pot.x + 1.0, z: jobs.pot.z + 1.0 };
   goThenDo(bud, near1(to, 0.5), () => {
     carryLoad(bud, null); bud.syv -= 0.08; S.play('pop', { gain: 0.3 * near(bud), rate: 0.8 });
-    if (kind === 'log') { jobs.logs++; if (!site) drawPile(); else site.u.site.extra = Math.min(0.5, site.u.site.extra + 0.004); }
+    if (kind === 'log') { jobs.logs++; if (!site || !site.u.site) drawPile(); else site.u.site.extra = Math.min(0.5, site.u.site.extra + 0.004); }
     else { jobs.food++; drawFood(); const cook = buds.find((b) => b.job === 'cook' && b.state === 'act' && b.act && b.act.job === 'cook'); if (cook && Math.random() < 0.6) setTimeout(() => say(cook, pick(['thank you!', 'ooh, that’ll go in the soup', 'perfect!']), 1500), 500); }
     bud.state = 'idle'; bud.timer = rand(0.4, 1.2);
   });
@@ -6048,7 +6080,7 @@ function jobAct(bud, a, dt) {
         const tr = a.chop && a.chop.tree; if (tr) { tr.userData.shake = 1; puffAt(a.chop.x + rand(-0.4, 0.4), 1.4, a.chop.z + rand(-0.4, 0.4), wx.cover > 0.3 ? '#F4F7FA' : '#7FCB8A', 3); }
       } else {
         S.play('tick', { gain: 0.22 * near(bud), rate: a.saw ? 0.5 : 0.7 });
-        if (a.site) a.site.u.site.extra = Math.min(0.5, a.site.u.site.extra + 0.0015);
+        if (a.site && a.site.u.site) a.site.u.site.extra = Math.min(0.5, a.site.u.site.extra + 0.0015);
         if (Math.random() < 0.25) puffAt(bud.x + Math.sin(bud.heading) * 0.8, 0.5, bud.z + Math.cos(bud.heading) * 0.8, '#E3C08F', 2);
       }
     }
@@ -6112,7 +6144,7 @@ function jobsTick(dt) {
   setUpWorkplaces();
   pathSnowTick(dt);
   if (T > jobs.nextPlan) { if (!jobs.planned) findSites(); jobs.planned = true; planJobs(); jobs.nextPlan = T + 12; }
-  siteTick();
+  siteTick(dt);
   // what each bud is doing, under its name; tools and loads shown only while working
   const tags = T > jobs.nextTags; if (tags) jobs.nextTags = T + 0.5;
   for (const b of buds) {
