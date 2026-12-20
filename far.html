@@ -362,7 +362,7 @@ function buildDecor() {
     const a = rs() * Math.PI * 2, d = Math.sqrt(rs()) * ROCKS.r, x = ROCKS.x + Math.cos(a) * d, z = ROCKS.z + Math.sin(a) * d, s = 0.35 + rs() * 0.9;
     if (relAt(x, z) > 0.93 || distToPath(x, z) < 2 || !clear(x, z, 1.4) || Math.hypot(x - LH.x, z - LH.z) < 7) continue;
     const m = new THREE.Mesh(new THREE.DodecahedronGeometry(s, 0), rs() < 0.5 ? stone : stone2); m.position.set(x, height(x, z) + s * 0.35, z); m.scale.y = 0.7; m.rotation.set(rs(), rs() * 6, rs()); out.add(m);
-    if (s > 0.55) obstacles.push({ x, z, r: s * 0.85 }); n++;
+    const ob = s > 0.55 ? { x, z, r: s * 0.85 } : null; if (ob) obstacles.push(ob); boulders.push({ m, x, z, s, ob }); n++;
   }
   // the lagoon: still water, lily pads, reeds
   const water = new THREE.Mesh(new THREE.CircleGeometry(LAG.r * 0.97, 48), new THREE.MeshStandardMaterial({ color: toLinear(SNOW ? '#CFE6F2' : '#58B4DC'), roughness: SNOW ? 0.6 : 0.35, transparent: true, opacity: 0.92, envMapIntensity: 0.25 }));
@@ -1484,6 +1484,129 @@ function endPeek() {
   if (gloam) gloam.root.visible = gloamAt.area === area;
 }
 
+/* ---------------- the stony side ----------------
+   The boulders on the north-east of the hill. Something from the day's finds always turns up among them (js/away.js),
+   a few of them are loose each day (they rock a little when you're close) and you can turn them over to see what's
+   underneath, one of them with an old carving on the bottom that Gloam would rather you hadn't seen. On clear nights,
+   stars fall on the rocks, like Gloam says. */
+const boulders = [];   // { m, x, z, s, ob } (filled in by buildDecor)
+const rockDig = { loose: [], flips: [], fx: [], starAt: 0, starN: 0 };
+const CARVED_KEY = 'bud.carvingFound';
+let carvingFound = false, carvingTold = false;
+try { carvingFound = localStorage.getItem(CARVED_KEY) === '1'; carvingTold = localStorage.getItem(CARVED_KEY + 'Told') === '1'; } catch (e) { /* fine */ }
+const UNDER = {
+  carving: { line: () => (carvingFound ? 'G + W, in a heart. …still here.' : 'there’s something scratched on the bottom… “G + W”?! gloam and… WICK?!') },
+  beetle: { line: () => pick(['eep! a beetle!', 'a beetle! …it’s in a very big hurry.']) },
+  moss: { line: () => pick(['squishy moss. it smells like rain.', 'soft green moss underneath. cozy.']) },
+  pebbles: { line: () => pick(['a little nest of striped pebbles… too tiny to keep.', 'tiny striped pebbles, all huddled up.']) },
+  button: { line: () => pick(['a brass button… like the ones on a keeper’s coat.', 'an old brass button. somebody lost this a long time ago.']) },
+  worm: { line: () => pick(['just cold dirt. and one very surprised worm.', 'a worm! sorry, worm.']) },
+  dust: { line: () => pick(['it’s all glittery under here… stardust?', 'stardust! a star must have landed right here.']) },
+};
+// the day's loose rocks: middling ones a bud could tip over, and what's under each
+function pickLoose() {
+  const r = seededRng('loose:' + DAY), can = boulders.filter((b) => b.s > 0.45 && b.s < 0.95);
+  for (let i = can.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [can[i], can[j]] = [can[j], can[i]]; }
+  const kinds = ['beetle', 'moss', 'pebbles', 'button', 'worm', 'dust'].sort(() => r() - 0.5);
+  rockDig.loose = can.slice(0, 4).map((b, i) => Object.assign(b, { under: i === 0 ? 'carving' : kinds[i], flipped: false, ph: r() * 6 }));
+}
+const carveTex = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
+  g.strokeStyle = 'rgba(70,60,50,.85)'; g.lineWidth = 5; g.lineCap = 'round';
+  g.beginPath(); g.moveTo(64, 112); g.bezierCurveTo(6, 74, 14, 14, 64, 40); g.bezierCurveTo(114, 14, 122, 74, 64, 112); g.stroke();
+  g.fillStyle = 'rgba(70,60,50,.9)'; g.font = 'bold 30px Georgia, serif'; g.textAlign = 'center'; g.fillText('G + W', 64, 78);
+  return new THREE.CanvasTexture(c);
+})();
+function turnRock(b) {
+  b.flipped = true; walkTo = null; me.vx = me.vz = 0;
+  const dx = b.x - me.x, dz = b.z - me.z, d = Math.hypot(dx, dz) || 1, ux = dx / d, uz = dz / d, y0 = height(b.x, b.z);
+  me.heading = Math.atan2(dx, dz); me.vy = 4; me.y = 0.01; walkTo = { x: me.x - ux * 0.7, z: me.z - uz * 0.7, t: T + 0.8 };   // a startled little hop back
+  // it rolls over, away from you
+  rockDig.flips.push({ b, t: 0, p0: b.m.position.clone(), p1: new THREE.Vector3(b.x + ux * b.s * 1.5, height(b.x + ux * b.s * 1.5, b.z + uz * b.s * 1.5) + b.s * 0.35, b.z + uz * b.s * 1.5), r0: b.m.rotation.clone(), axis: new THREE.Vector3(uz, 0, -ux) });
+  if (b.ob) { b.ob.x = b.x + ux * b.s * 1.5; b.ob.z = b.z + uz * b.s * 1.5; }
+  S.play('thump', { gain: 0.6 });
+  // what was underneath
+  const g = new THREE.Group(); g.position.set(b.x, y0 + 0.03, b.z); out.add(g);
+  const soil = new THREE.Mesh(new THREE.CircleGeometry(Math.max(0.6, b.s * 0.85), 14), new THREE.MeshStandardMaterial({ color: toLinear('#5A4E44'), roughness: 1 })); soil.rotation.x = -Math.PI / 2; g.add(soil);
+  const at = (o, x, y, z) => { o.position.set(x, y, z); g.add(o); return o; };
+  const sph = (r, col, opts = {}) => new THREE.Mesh(new THREE.SphereGeometry(r, 10, 8), M(col, opts));
+  if (b.under === 'carving') { const p = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 1.15), new THREE.MeshBasicMaterial({ map: carveTex, transparent: true })); p.rotation.x = -Math.PI / 2; p.rotation.z = -me.heading; at(p, 0, 0.01, 0); }
+  else if (b.under === 'beetle') { const bt = at(sph(0.11, '#2B2A3A'), 0, 0.06, 0); bt.scale.set(1, 0.6, 1.4); rockDig.fx.push({ kind: 'run', o: bt, t: 0, vx: ux * 1.6, vz: uz * 1.6 + 0.6 }); }
+  else if (b.under === 'moss') for (let i = 0; i < 5; i++) { const m = at(sph(0.13 + Math.random() * 0.08, '#6E9E5A', { roughness: 1 }), (Math.random() - 0.5) * b.s, 0.02, (Math.random() - 0.5) * b.s); m.scale.y = 0.4; }
+  else if (b.under === 'pebbles') for (let i = 0; i < 4; i++) at(sph(0.06, i % 2 ? '#C8C2B6' : '#8C8478'), (Math.random() - 0.5) * 0.4, 0.05, (Math.random() - 0.5) * 0.4);
+  else if (b.under === 'button') { const bt = at(cyl(0.09, 0.09, 0.03, 12, M('#D2A64A', { metalness: 0.6, roughness: 0.35 })), 0.1, 0.03, -0.05); bt.rotation.z = 0.1; }
+  else if (b.under === 'worm') { const w = at(new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.035, 6, 12, Math.PI * 1.3), M('#E6A0A0')), 0, 0.04, 0); w.rotation.x = -Math.PI / 2; rockDig.fx.push({ kind: 'wiggle', o: w, t: 0 }); }
+  else if (b.under === 'dust') { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: sparkTex, color: 0xFFE9A8, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); sp.scale.setScalar(0.5); at(sp, 0, 0.3, 0); rockDig.fx.push({ kind: 'twinkle', o: sp, t: 0 }); }
+  setTimeout(() => {
+    say(me, UNDER[b.under].line(), 3400); me.look = { x: b.x, z: b.z }; setTimeout(() => { me.look = null; }, 3000);
+    if (b.under === 'carving' && !carvingFound) { carvingFound = true; me.happyUntil = T + 2.5; S.play('sparkle', { gain: 0.5 }); try { localStorage.setItem(CARVED_KEY, '1'); } catch (e) { /* fine */ } setTimeout(() => { lookCarving(); toast(`Maybe ask ${away.met ? KEEPER : 'the keeper'} about it…`, 4200); }, 2600); }
+  }, 650);
+}
+// the underside of the rock, up close: a heart scratched in long ago, with "G + W" inside it, half grown over with lichen
+function drawCarving() {
+  const c = document.createElement('canvas'); c.width = 800; c.height = 600; const g = c.getContext('2d'), r = seededRng('carving');
+  const pts = []; for (let i = 0; i < 11; i++) { const a = i / 11 * Math.PI * 2, d = 250 + r() * 40; pts.push([400 + Math.cos(a) * d * 1.3, 300 + Math.sin(a) * d * 0.95]); }
+  g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath();
+  const gr = g.createRadialGradient(380, 260, 40, 400, 300, 380); gr.addColorStop(0, '#A3A9B8'); gr.addColorStop(1, '#6C7282'); g.fillStyle = gr; g.fill();
+  g.save(); g.clip();
+  for (let i = 0; i < 9; i++) { g.fillStyle = `rgba(${r() < 0.5 ? '255,255,255' : '30,30,45'},${0.05 + r() * 0.07})`; g.beginPath(); const x = r() * 800, y = r() * 600; g.moveTo(x, y); g.lineTo(x + 160 + r() * 120, y + (r() - 0.5) * 140); g.lineTo(x + 60, y + 150 + r() * 80); g.fill(); }
+  for (let i = 0; i < 26; i++) { g.fillStyle = `rgba(${130 + r() * 40},${160 + r() * 40},${90 + r() * 30},${0.35 + r() * 0.3})`; g.beginPath(); g.arc(r() < 0.5 ? 120 + r() * 140 : 560 + r() * 160, 80 + r() * 460, 6 + r() * 18, 0, 7); g.fill(); }
+  g.restore();
+  // the carving: a scratched line, light on top and dark underneath, so it reads as cut into the stone
+  const carve = (draw) => { for (const [dx, dy, col, w] of [[2, 3, 'rgba(25,22,35,.75)', 9], [0, 0, 'rgba(225,228,236,.85)', 5]]) { g.save(); g.translate(dx, dy); g.strokeStyle = col; g.fillStyle = col; g.lineWidth = w; g.lineCap = g.lineJoin = 'round'; draw(); g.restore(); } };
+  carve(() => { g.beginPath(); g.moveTo(400, 470); g.bezierCurveTo(205, 360, 215, 150, 400, 215); g.bezierCurveTo(585, 150, 595, 360, 400, 470); g.stroke(); });
+  carve(() => { g.font = 'bold 78px Georgia, serif'; g.textAlign = 'center'; g.fillText('G + W', 400, 345); });
+  carve(() => { g.beginPath(); for (let i = 0; i < 5; i++) { g.moveTo(560 + i * 16, 470); g.lineTo(565 + i * 16, 505); } g.moveTo(552, 498); g.lineTo(640, 476); g.stroke(); });   // and some tally marks, as if somebody kept count of something
+  return c;
+}
+function lookCarving() { const c = drawCarving(); c.className = 'mapView'; openLook(c, 'Scratched into the bottom of the rock a long, long time ago. Someone has been counting something next to it.'); }
+// what Gloam says the first time you bring it up (by talking to it after you've found the carving)
+function carvingTalk() {
+  carvingTold = true; try { localStorage.setItem(CARVED_KEY + 'Told', '1'); } catch (e) { /* fine */ }
+  const withWick = visit.on && wickBud;
+  const lines = trip.reunited
+    ? [['g', '…you turned over the rock. the one with the—', 3000], ['g', '…he carved that the summer the lamp was new. i told him it was vandalism.', 4200], withWick ? ['w', 'and then you went back and looked at it every single day.', 3800] : ['g', '…i went back and looked at it every day. don’t tell him.', 3800], withWick ? ['g', '…every other day.', 2600] : null]
+    : [['g', '…where did you find that.', 2400], ['g', '…it’s old. it’s nothing. it’s a rock.', 3000], ['g', '…put it back the way it was. please.', 3200]];
+  let at = 0;
+  for (const l of lines) { if (!l) continue; const [who, text, ms] = l; setTimeout(() => { if (who === 'g') gloamSay(text, ms + 200); else { say(wickBud, text, ms + 200); wickBud.happyUntil = T + 2; } }, at); at += ms; }
+  gloam.happyUntil = trip.reunited ? T + at / 1000 : 0;
+}
+// a star coming down on the rocks, on a clear night
+function fallingStar() {
+  const a = Math.random() * 6.283, d = Math.sqrt(Math.random()) * ROCKS.r * 0.8, x = ROCKS.x + Math.cos(a) * d, z = ROCKS.z + Math.sin(a) * d, y = height(x, z) + 0.2;
+  const head = new THREE.Sprite(new THREE.SpriteMaterial({ map: sparkTex, color: 0xFFF2C4, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false })); head.scale.setScalar(1.1);
+  const trail = new THREE.Sprite(new THREE.SpriteMaterial({ map: softTex, color: 0xFFE3A0, transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending, fog: false })); trail.scale.setScalar(2.2);
+  out.add(head, trail);
+  rockDig.fx.push({ kind: 'fall', o: head, trail, t: 0, from: new THREE.Vector3(x - 40, y + 46, z + 25), to: new THREE.Vector3(x, y, z) });
+}
+function rockTick(dt) {
+  for (const f of rockDig.flips) {
+    if (f.t >= 1) continue; f.t = Math.min(1, f.t + dt * 1.6); const e = smooth01(f.t);
+    f.b.m.position.lerpVectors(f.p0, f.p1, e); f.b.m.position.y += Math.sin(e * Math.PI) * f.b.s * 0.5;
+    f.b.m.rotation.copy(f.r0); f.b.m.rotateOnWorldAxis(f.axis, e * Math.PI * 0.9);
+  }
+  for (let i = rockDig.fx.length - 1; i >= 0; i--) {
+    const f = rockDig.fx[i]; f.t += dt;
+    if (f.kind === 'run') { f.o.position.x += f.vx * dt; f.o.position.z += f.vz * dt; f.o.rotation.y = Math.atan2(f.vx, f.vz); f.o.position.y = 0.06 + Math.abs(Math.sin(f.t * 30)) * 0.02; if (f.t > 2.2) { f.o.visible = false; rockDig.fx.splice(i, 1); } }
+    else if (f.kind === 'wiggle') f.o.rotation.z = Math.sin(f.t * 5) * 0.4;
+    else if (f.kind === 'twinkle') { f.o.material.rotation = f.t; f.o.scale.setScalar(0.4 + Math.sin(f.t * 4) * 0.12); }
+    else if (f.kind === 'fall') {
+      const u = Math.min(1, f.t / 1.3);
+      if (u < 1) { f.o.position.lerpVectors(f.from, f.to, u * u); f.trail.position.lerpVectors(f.from, f.to, Math.max(0, u * u - 0.04)); }
+      else {   // landed: a glow on the rocks that fades
+        if (!f.landed) { f.landed = true; f.o.position.copy(f.to); f.trail.position.copy(f.to); f.trail.scale.setScalar(3.4); S.play('sparkle', { gain: clamp(1 - Math.hypot(me.x - f.to.x, me.z - f.to.z) / 40, 0.05, 0.6) }); if (area === 'out' && mode === 'play' && Math.hypot(me.x - f.to.x, me.z - f.to.z) < 30 && !(T < me.bubbleUntil)) say(me, pick(['a star fell on the rocks!!', 'whoa! a shooting star… it landed on the rocks!', 'gloam was right. stars DO fall here!']), 2600); }
+        const k = 1 - (f.t - 1.3) / 7; f.o.material.opacity = Math.max(0, k); f.trail.material.opacity = Math.max(0, k * 0.5); f.o.material.rotation = f.t * 0.6;
+        if (k <= 0) { out.remove(f.o, f.trail); f.o.material.dispose(); f.trail.material.dispose(); rockDig.fx.splice(i, 1); }
+      }
+    }
+  }
+  if (area !== 'out') return;
+  // the loose ones rock a little when you come near
+  for (const b of rockDig.loose) if (!b.flipped && b.ph != null) { const d = Math.hypot(me.x - b.x, me.z - b.z), k = clamp(1 - (d - b.s) / 3.5, 0, 1); b.m.position.y = height(b.x, b.z) + b.s * 0.35 + Math.abs(Math.sin(T * 5 + b.ph)) * 0.035 * k; }
+  // clear nights: now and then a star comes down
+  if (NIGHT > 0.6 && WX.rain < 0.2 && WX.snow < 0.2 && WX.fog < 0.4 && T > rockDig.starAt) { if (rockDig.starAt) fallingStar(); rockDig.starAt = T + (rockDig.starN++ ? 40 + Math.random() * 50 : 12 + Math.random() * 10); }
+}
+
 /* ---------------- the bench ----------------
    Sit on it and look out over the clouds. Some days Gloam is already sitting there (it scoots over, grumbling),
    and once Gloam and Wick have found each other again, some days Wick has come over too, and the two of them
@@ -2142,6 +2265,7 @@ function talk() {
     line = pick(pool.filter((l) => l !== lastGloamLine));
   }
   talkN++;
+  if (carvingFound && !carvingTold && away.met && !firstToday && !trip.phase) return carvingTalk();
   gloamSay(line);
   if (!away.met && talkN === 1) setTimeout(() => say(me, pick(['um. hi?', 'hi! i’m new!', 'nice lighthouse!']), 1600), 900);
   if (firstToday) {
@@ -2294,6 +2418,8 @@ function findAction() {
   let best = null, bd = 1.7;
   for (const f of finds) { if (f.taken) continue; const d = Math.hypot(me.x - f.x, me.z - f.z); if (d < bd) { bd = d; best = f; } }
   if (best) return { label: best.dig ? 'Dig here' : `Pick up the ${FINDS[best.kind].name}`, run: () => pickUp(best) };
+  { let rock = null, rd = 1; for (const b of rockDig.loose) { if (b.flipped) continue; const d = (Math.hypot(me.x - b.x, me.z - b.z) - b.s) / 1.3; if (d < rd) { rd = d; rock = b; } } if (rock) return { label: 'Turn over the rock', run: () => turnRock(rock) }; }
+  { const cb = rockDig.loose.find((b) => b.flipped && b.under === 'carving'); if (cb && near(cb.x, cb.z, 1.7)) return { label: 'Look at the carving', run: lookCarving }; }
   if (dinner.on && !dinner.sat && Math.abs(me.x - DINNER.x) < dinner.L / 2 + 3 && me.z > DINNER.z && me.z - DINNER.z < 5.2 && !(gloam && near(gloam.x, gloam.z, 2.2))) return { label: 'Join the table', run: joinDinner };
   if (near(DOOR.x, DOOR.z, 1.5)) return { label: 'Go inside', run: goIn };
   if (near(RING.x, RING.z, 1.5)) return { label: 'Step through the stones', run: () => travel('tree') };
@@ -2453,7 +2579,7 @@ function frame(ms) {
     if (sameArea && d < 9 && !gloam.noticed && mode === 'play') { gloam.noticed = true; if (!away.saidHi) setTimeout(() => { if (!away.saidHi && T > gloam.bubbleUntil) say(gloam, lvl >= 2 ? '…oh. hm.' : '…', 1800); }, 300); }
   }
 
-  squirrelTick(dt); hollowTick(dt); followTick(dt); benchTick(dt);
+  squirrelTick(dt); hollowTick(dt); followTick(dt); benchTick(dt); rockTick(dt);
   if (wickBud && wickBud.appear > 0 && wickBud.appear < 1) wickBud.appear = Math.min(1, wickBud.appear + dt * 0.8);
   if (area !== 'in' && area !== 'hollow') {
     farTreeTick(dt);
@@ -2529,7 +2655,7 @@ S.onChange(() => S.ambient(!S.muted)); S.ambient(true);
   if (!world.bud) { showCenter('You’ll need a bud for this trip', 'Make your bud first, then catch the ferry from the dock.', 'Make my bud', '/'); return; }
   away = world.away; shelf = world.shelf || []; myId = world.me && world.me.id; drawShelf();
   const fond = params.get('fond'); if (fond != null && /^\d+$/.test(fond)) { away.fond = Number(fond); away.level = fondLevel(away.fond); away.met = away.met || away.fond > 0; }   // preview only: nothing is saved
-  buildTerrain(); buildDecor(); buildSky(); buildDock(); buildLighthouse(away.level); buildRoom(); buildFarTree(); buildHollow(); buildSquirrels(); buildWickLight();
+  buildTerrain(); buildDecor(); pickLoose(); buildSky(); buildDock(); buildLighthouse(away.level); buildRoom(); buildFarTree(); buildHollow(); buildSquirrels(); buildWickLight();
   buildFinds(away.taken); buildBirds();
   me = await makeBud(world.bud);
   await makeGloam(); await makeWickBud();
