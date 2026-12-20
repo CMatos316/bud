@@ -79,9 +79,26 @@ canvas#rock { position: fixed; inset: 0; width: 100%; height: 100%; display: blo
 .journal { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .journal button { font: inherit; font-size: 14px; border: 1px solid var(--chip-line); background: var(--slot); color: var(--ink); border-radius: 999px; padding: 7px 12px; min-height: 36px; cursor: pointer; }
 body.inside .place { color: #F1F0F8; text-shadow: none; }
+body.looking #act { display: none; }
 body.inside #act { background: #F1F0F8; color: #15161F; }
 .card { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(420px, calc(100vw - 24px)); max-height: calc(100dvh - 40px); overflow: auto; background: var(--card); color: var(--ink); border-radius: 22px; padding: 20px; box-shadow: 0 20px 60px rgba(20, 16, 50, .35); touch-action: pan-y; }
 .card h2 { margin: 0 0 2px; font-size: 22px; font-weight: 600; }
+/* a closer look at something of Wick's: his open journal, or his star map, big */
+#lookCard { position: fixed; inset: 0; z-index: 30; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: calc(16px + env(safe-area-inset-top)) 12px calc(16px + env(safe-area-inset-bottom)); background: rgba(18,14,24,.72); }
+#lookCard[hidden] { display: none; }
+#lookNote { margin: 0; color: #EFE6D6; font-size: 14px; text-align: center; max-width: 560px; }
+#lookBody { max-width: min(860px, 100%); max-height: calc(100dvh - 140px); overflow: auto; animation: pop .28s cubic-bezier(.3, 1.4, .5, 1); }
+.mapView { display: block; width: min(820px, calc(100vw - 24px), calc((100dvh - 170px) * 4 / 3)); height: auto; border-radius: 6px; box-shadow: 0 18px 50px rgba(0,0,0,.5); transform: rotate(-.6deg); }
+.book { display: flex; width: min(820px, calc(100vw - 24px)); background: #7A4E2E; padding: 10px; border-radius: 10px; box-shadow: 0 18px 50px rgba(0,0,0,.5); }
+.book .pg { flex: 1; min-width: 0; background: #F6ECD4; padding: 22px 22px 18px; color: #3A2A1E; font-family: 'Segoe Print', 'Bradley Hand', 'Chalkboard SE', 'Comic Sans MS', cursive; font-size: 15px; line-height: 1.6; position: relative; background-image: repeating-linear-gradient(transparent 0 23px, rgba(120,90,60,.16) 23px 24px); background-position: 0 14px; }
+.book .pg:first-child { border-radius: 4px 0 0 4px; box-shadow: inset -18px 0 22px -14px rgba(90,60,30,.45); }
+.book .pg:last-child { border-radius: 0 4px 4px 0; box-shadow: inset 18px 0 22px -14px rgba(90,60,30,.45); }
+.book .pg p { margin: 0 0 10px; }
+.book .pg .old { opacity: .62; }
+.book .pg canvas { display: block; width: 100%; height: auto; margin: 4px 0 8px; }
+.book .pg .num { position: absolute; bottom: 6px; font-size: 12px; opacity: .5; }
+.book .pg:first-child .num { left: 14px; } .book .pg:last-child .num { right: 14px; }
+@media (max-width: 560px) { .book { flex-direction: column; } .book .pg:first-child { border-radius: 4px 4px 0 0; box-shadow: inset 0 -18px 22px -14px rgba(90,60,30,.45); } .book .pg:last-child { border-radius: 0 0 4px 4px; box-shadow: inset 0 18px 22px -14px rgba(90,60,30,.45); } .book .pg { font-size: 14px; padding: 16px 16px 22px; } }
 .card p { margin: 6px 0 0; color: var(--muted); font-size: 15px; line-height: 1.4; }
 .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 14px 0 4px; }
 .slot { background: var(--slot); border-radius: 14px; padding: 10px 4px 8px; text-align: center; min-height: 86px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; }
@@ -152,6 +169,11 @@ button.slot:disabled { opacity: .5; }
   <p id="pageText" class="paper"></p>
   <p id="pageNote"></p>
   <div class="row"><button class="btn primary" id="pageClose" type="button">Close</button></div>
+</div>
+<div id="lookCard" role="dialog" aria-label="A closer look" hidden>
+  <div id="lookBody"></div>
+  <p id="lookNote"></p>
+  <button class="btn primary" id="lookClose" type="button">Close</button>
 </div>
 <div class="card" id="center" hidden><h2 id="centerTitle"></h2><p id="centerText"></p><div class="row" style="justify-content:center"><a class="btn primary" id="centerBtn" href="/"></a></div></div>
 <div id="fade"></div>
@@ -1158,19 +1180,32 @@ const hollow = new THREE.Group(); hollow.position.y = HOL_Y; hollow.visible = fa
 const hollowObstacles = [], hollowPlane = new THREE.Plane(up, -HOL_Y);
 const HMAT = { x: 0, z: HR - 0.9 }, LADDER = { x: 2.05, z: -3.05 };
 const onWall = (deg, r = HR - 0.04) => { const a = deg * Math.PI / 180; return { x: Math.sin(a) * r, z: Math.cos(a) * r, ry: a + Math.PI }; };
-// the things to look at: where they are, the button, and what the card says
+// Wick's things: where they are, and what your bud says walking past (line), or the button that opens them up (the book and
+// the map). The stove and bed are just furniture (quiet), but they keep their spots here so the room is laid out in one place.
 const CLUES = {
-  kettle: { x: -2.95, z: -1.1, label: 'Look at the stove', title: 'A little stove', text: 'The kettle on top is still warm. Beside it, a cup with two spoons of pine needles in it, waiting for the water. Somebody was here a minute ago.' },
-  mugs: { x: -0.2, z: -0.6, reach: 1.75, label: 'Look at the table', title: 'Two mugs', text: 'One is half full and still steaming. The other is clean, turned upside down, with a G painted on the side. There’s dust on top of it, the way there is on something nobody uses but nobody puts away either.' },
+  kettle: { quiet: true, x: -2.95, z: -1.1, label: 'Look at the stove', title: 'A little stove', text: 'The kettle on top is still warm. Beside it, a cup with two spoons of pine needles in it, waiting for the water. Somebody was here a minute ago.' },
+  mugs: { line: 'two mugs. one has a G on it… like gloam?', x: -0.2, z: -0.6, reach: 1.75, label: 'Look at the table', title: 'Two mugs', text: 'One is half full and still steaming. The other is clean, turned upside down, with a G painted on the side. There’s dust on top of it, the way there is on something nobody uses but nobody puts away either.' },
   chart: { ...onWall(215, 3.6), label: 'Look at the star map', title: 'A map of the sky', text: 'Pencil on a sheet of bark-paper, crowded with tiny stars. Every one is ticked off, once it was hung back up. In the bottom corner, drawn very carefully, is a lighthouse with its lamp lit. Underneath it is a row of tally marks too long to count, and two words: “still lit.”' },
-  jars: { ...onWall(180, 3.6), label: 'Look at the jars', title: 'Jars of fallen stars', text: 'Each star is wrapped in a scrap of moss, like a bandage. The labels say things like “too dim to hang. resting.” and “cracked. better by tuesday.” One jar is empty, with its lid off. Its label says: “this one tried to walk off. keep an eye on it.”' },
-  book: { x: 2.95, z: -1.35, label: 'Read the open book', title: 'Wick’s newest journal', text: () => away.letter ? 'the stones hummed twice this week. both ways. somebody carried my letter home. i don’t know what he said. i don’t want to know. (i want to know.)' : 'someone has been finding my pages. small round footprints by the stones, and none of them mine. i left the sealed one where it would be found. if you’re reading this, small one: is the lamp still lit? i can see it from the top branches. i just like to be told.', note: 'Not one of the loose pages. This one is still being written.' },
-  window: { ...onWall(118, 3.6), label: 'Look out the little window', title: 'A round window', text: 'A knothole, worn smooth, just big enough to look through. There’s a spyglass tied in it so it can’t slip. It’s pointed south. At the lighthouse.' },
-  bed: { x: -2.9, z: 1.05, label: 'Look at the bed', title: 'A bed of moss', text: 'Moss, a patched blanket, and a pillow stuffed with leaves. It’s been slept in, but not for long. Under the pillow is a lighthouse keeper’s whistle, very old and very polished.' },
-  acorns: { x: 3.05, z: 0.75, label: 'Look at the acorn pile', title: 'A heap of acorns', text: 'Sorted very carefully: right way up on one side, upside down on the other. A tiny sign, in tiny writing: “EXPERIMENT IN PROGRESS. DO NOT TOUCH. this means you, wick.”' },
+  jars: { line: 'stars in jars… all wrapped up like bandages.', ...onWall(180, 3.6), label: 'Look at the jars', title: 'Jars of fallen stars', text: 'Each star is wrapped in a scrap of moss, like a bandage. The labels say things like “too dim to hang. resting.” and “cracked. better by tuesday.” One jar is empty, with its lid off. Its label says: “this one tried to walk off. keep an eye on it.”' },
+  book: { x: 2.95, z: -1.35, label: 'Open the book', title: 'Wick’s newest journal', text: () => away.letter ? 'the stones hummed twice this week. both ways. somebody carried my letter home. i don’t know what he said. i don’t want to know. (i want to know.)' : 'someone has been finding my pages. small round footprints by the stones, and none of them mine. i left the sealed one where it would be found. if you’re reading this, small one: is the lamp still lit? i can see it from the top branches. i just like to be told.', note: 'Not one of the loose pages. This one is still being written.' },
+  window: { line: 'a spyglass… pointed right at the lighthouse!', ...onWall(118, 3.6), label: 'Look out the little window', title: 'A round window', text: 'A knothole, worn smooth, just big enough to look through. There’s a spyglass tied in it so it can’t slip. It’s pointed south. At the lighthouse.' },
+  bed: { quiet: true, x: -2.9, z: 1.05, label: 'Look at the bed', title: 'A bed of moss', text: 'Moss, a patched blanket, and a pillow stuffed with leaves. It’s been slept in, but not for long. Under the pillow is a lighthouse keeper’s whistle, very old and very polished.' },
+  acorns: { line: '“EXPERIMENT. do not touch.” …okay, okay.', x: 3.05, z: 0.75, label: 'Look at the acorn pile', title: 'A heap of acorns', text: 'Sorted very carefully: right way up on one side, upside down on the other. A tiny sign, in tiny writing: “EXPERIMENT IN PROGRESS. DO NOT TOUCH. this means you, wick.”' },
 };
-const WICK_CLUES = ['kettle', 'mugs', 'chart', 'jars', 'book', 'window', 'bed'];
-const hol = { fire: null, light: null, stars: [], glow: null };
+// Wick's star map: drawn once small for the wall, and again k times bigger when you open it
+function drawStarMap(k = 1) {
+  const c = document.createElement('canvas'); c.width = 384 * k; c.height = 288 * k; const g = c.getContext('2d'); g.scale(k, k); g.fillStyle = '#EFE2C4'; g.fillRect(0, 0, 384, 288); g.strokeStyle = '#8A6B52'; g.lineWidth = 6; g.strokeRect(3, 3, 378, 282);
+    const sr = seededRng('wick map'); g.fillStyle = '#3A2A1E'; g.strokeStyle = 'rgba(58,42,30,.5)'; g.lineWidth = 1.5;
+    let px = 0, py = 0; for (let i = 0; i < 46; i++) { const x = 20 + sr() * 344, y = 18 + sr() * 190, r = 1.5 + sr() * 3; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); if (i % 5 && i < 30 && Math.hypot(x - px, y - py) < 95) { g.beginPath(); g.moveTo(px, py); g.lineTo(x, y); g.stroke(); } g.font = '600 11px sans-serif'; if (sr() < 0.6) g.fillText('✓', x + 4, y - 3); px = x; py = y; }
+    // the little lighthouse in the corner, lamp lit, and the tally marks
+    g.fillStyle = '#D8503F'; g.beginPath(); g.moveTo(40, 270); g.lineTo(52, 214); g.lineTo(64, 214); g.lineTo(76, 270); g.fill(); g.fillStyle = '#F7F1E6'; g.fillRect(46, 236, 24, 10);
+    g.fillStyle = '#3A2A1E'; g.fillRect(50, 206, 16, 9); g.fillStyle = '#FFC94A'; g.beginPath(); g.arc(58, 206, 7, 0, 7); g.fill(); g.strokeStyle = 'rgba(255,190,60,.8)'; g.lineWidth = 2; for (const a of [-2.6, -1.9, -1.2, -0.5]) { g.beginPath(); g.moveTo(58 + Math.cos(a) * 11, 206 + Math.sin(a) * 11); g.lineTo(58 + Math.cos(a) * 22, 206 + Math.sin(a) * 22); g.stroke(); }
+    g.strokeStyle = '#3A2A1E'; g.lineWidth = 2; for (let i = 0; i < 34; i++) { const x = 96 + i * 7 + Math.floor(i / 5) * 4; if (i % 5 === 4) { g.beginPath(); g.moveTo(x - 30, 250); g.lineTo(x + 2, 236); g.stroke(); } else { g.beginPath(); g.moveTo(x, 232); g.lineTo(x, 254); g.stroke(); } }
+    g.fillStyle = '#3A2A1E'; g.font = 'italic 600 22px Georgia, serif'; g.fillText('still lit.', 284, 276);
+  return c;
+}
+const WICK_CLUES = ['mugs', 'chart', 'jars', 'book', 'window'];
+const hol = { fire: null, light: null, stars: [], glow: null, remarked: new Set(), remarkAt: 0 };
 function buildHollow() {
   const H = hollow, wood = M('#9C6B43'), dark = M('#6B4630');
   // the floor: the tree's own rings
@@ -1218,14 +1253,7 @@ function buildHollow() {
     const gTex = signTex([['G', 90]], { w: 128, h: 128, bg: '#6E8FD9', ink: '#F4EBDD' }), gl = new THREE.Mesh(new THREE.PlaneGeometry(0.11, 0.11), new THREE.MeshBasicMaterial({ map: gTex })); gl.position.set(x + 0.25, 0.98, z - 0.1 + 0.091);
     H.add(m1, m2, steam, gl); hollowObstacles.push({ x, z, r: 0.85 }); }
   // the star map on the wall
-  { const c = document.createElement('canvas'); c.width = 384; c.height = 288; const g = c.getContext('2d'); g.fillStyle = '#EFE2C4'; g.fillRect(0, 0, 384, 288); g.strokeStyle = '#8A6B52'; g.lineWidth = 6; g.strokeRect(3, 3, 378, 282);
-    const sr = seededRng('wick map'); g.fillStyle = '#3A2A1E'; g.strokeStyle = 'rgba(58,42,30,.5)'; g.lineWidth = 1.5;
-    let px = 0, py = 0; for (let i = 0; i < 46; i++) { const x = 20 + sr() * 344, y = 18 + sr() * 190, r = 1.5 + sr() * 3; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); if (i % 5 && i < 30) { g.beginPath(); g.moveTo(px, py); g.lineTo(x, y); g.stroke(); } g.font = '600 11px sans-serif'; if (sr() < 0.6) g.fillText('✓', x + 4, y - 3); px = x; py = y; }
-    // the little lighthouse in the corner, lamp lit, and the tally marks
-    g.fillStyle = '#D8503F'; g.beginPath(); g.moveTo(40, 270); g.lineTo(52, 214); g.lineTo(64, 214); g.lineTo(76, 270); g.fill(); g.fillStyle = '#F7F1E6'; g.fillRect(46, 236, 24, 10);
-    g.fillStyle = '#3A2A1E'; g.fillRect(50, 206, 16, 9); g.fillStyle = '#FFC94A'; g.beginPath(); g.arc(58, 206, 7, 0, 7); g.fill(); g.strokeStyle = 'rgba(255,190,60,.8)'; g.lineWidth = 2; for (const a of [-2.6, -1.9, -1.2, -0.5]) { g.beginPath(); g.moveTo(58 + Math.cos(a) * 11, 206 + Math.sin(a) * 11); g.lineTo(58 + Math.cos(a) * 22, 206 + Math.sin(a) * 22); g.stroke(); }
-    g.strokeStyle = '#3A2A1E'; g.lineWidth = 2; for (let i = 0; i < 34; i++) { const x = 96 + i * 7 + Math.floor(i / 5) * 4; if (i % 5 === 4) { g.beginPath(); g.moveTo(x - 30, 250); g.lineTo(x + 2, 236); g.stroke(); } else { g.beginPath(); g.moveTo(x, 232); g.lineTo(x, 254); g.stroke(); } }
-    g.fillStyle = '#3A2A1E'; g.font = 'italic 600 22px Georgia, serif'; g.fillText('still lit.', 284, 276);
+  { const c = drawStarMap();
     const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; const w = onWall(215);
     const p = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 1.28), new THREE.MeshStandardMaterial({ map: t, roughness: 1 })); p.position.set(w.x, 2.3, w.z); p.rotation.y = w.ry; p.rotation.z = 0.03; H.add(p); }
   // shelves of jars, each with a fallen star in it wrapped in moss (and one empty, lid off)
@@ -1279,11 +1307,56 @@ function buildWickLight() {
   w.add(core, halo, twinkle); w.visible = false; scene.add(w); wick.light = w; wick.halo = halo;
   wick.voice = { root: w, height: 0.05, bubble: null, bubbleUntil: 0, data: { trueName: 'wick' }, wick: true };
 }
+function markSeen(k) {
+  if (!WICK_CLUES.includes(k) || wick.seen.has(k)) return;
+  wick.seen.add(k); try { localStorage.setItem('bud.wickClues', JSON.stringify([...wick.seen])); } catch (e) { /* fine */ }
+}
 function inspect(k) {
   const c = CLUES[k]; me.heading = Math.atan2(c.x - me.x, c.z - me.z);
-  openNote(c.title, typeof c.text === 'function' ? c.text() : c.text, c.note || '');
-  if (WICK_CLUES.includes(k) && !wick.seen.has(k)) { wick.seen.add(k); try { localStorage.setItem('bud.wickClues', JSON.stringify([...wick.seen])); } catch (e) { /* fine */ } }
+  if (k === 'book') openBook(); else if (k === 'chart') openMap(); else openNote(c.title, typeof c.text === 'function' ? c.text() : c.text, c.note || '');
+  markSeen(k);
   if (k === 'acorns') setTimeout(() => { const q = squirrels.find((s) => s.area === 'hollow'); if (q && q.g.visible) S.play('pop', { gain: 0.4, rate: 1.8 }); }, 500);
+}
+function openLook(el, note) {
+  walkTo = null; const b = $('lookBody'); b.replaceChildren(el); $('lookNote').textContent = note; $('lookCard').hidden = false; document.body.classList.add('looking'); S.play('paint', { gain: 2 });
+}
+function closeLook() { $('lookCard').hidden = true; document.body.classList.remove('looking'); S.play('click', { gain: 0.5 }); }
+function openMap() {
+  const c = drawStarMap(3); c.className = 'mapView';
+  openLook(c, 'Every star he’s hung back up has a tick. The lighthouse is in the bottom corner, lamp lit.');
+}
+// Wick's journal, open on the desk: the newest entry on the left, and on the right his sketch of the footprints
+// by the stones (yours), with an older entry crossed through
+function openBook() {
+  const el = document.createElement('div'); el.className = 'book';
+  const left = document.createElement('div'), right = document.createElement('div'); left.className = right.className = 'pg';
+  const para = (parent, text, cls = '') => { const p = document.createElement('p'); p.textContent = text; if (cls) p.className = cls; parent.appendChild(p); };
+  para(left, 'stars hung back up this week: 31. stars still in jars: 9. stars that walked off: 1 (again).', 'old');
+  if (away.letter) {
+    para(left, 'the stones hummed twice this week. both ways.');
+    para(left, 'somebody carried my letter home. i don’t know what he said. i don’t want to know.');
+    para(left, '(i want to know.)');
+  } else {
+    para(left, 'someone has been finding my pages. small round footprints by the stones, and none of them mine.');
+    para(left, 'i left the sealed one where it would be found.');
+    para(left, 'if you’re reading this, small one: is the lamp still lit? i can see it from the top branches. i just like to be told.');
+  }
+  const num = (parent, n) => { const s = document.createElement('span'); s.className = 'num'; s.textContent = n; parent.appendChild(s); };
+  num(left, '212');
+  // the sketch: the ring of stones, and a little trail of round footprints going from it to the tree
+  const c = document.createElement('canvas'); c.width = 520; c.height = 300; const g = c.getContext('2d');
+  g.strokeStyle = '#4A3426'; g.fillStyle = '#4A3426'; g.lineWidth = 2.2; g.lineCap = 'round';
+  for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2, x = 120 + Math.cos(a) * 62, y = 200 + Math.sin(a) * 30; g.beginPath(); g.moveTo(x - 9, y + 14); g.lineTo(x - 6, y - 18); g.lineTo(x + 7, y - 20); g.lineTo(x + 9, y + 14); g.stroke(); }
+  g.beginPath(); g.moveTo(430, 280); g.bezierCurveTo(415, 200, 440, 120, 420, 40); g.moveTo(490, 280); g.bezierCurveTo(470, 200, 480, 120, 470, 40); g.stroke();   // the trunk
+  g.beginPath(); g.ellipse(452, 250, 15, 24, 0, Math.PI, 0); g.lineTo(467, 278); g.lineTo(437, 278); g.closePath(); g.stroke();   // the little door
+  for (let i = 0; i < 9; i++) { const t = i / 8, x = 190 + t * 225, y = 205 - Math.sin(t * Math.PI) * 40 + (i % 2 ? 9 : -9); g.beginPath(); g.ellipse(x, y, 6.5, 5, 0.2, 0, Math.PI * 2); g.fill(); }
+  g.font = '22px "Segoe Print", "Bradley Hand", "Comic Sans MS", cursive'; g.fillText('?', 300, 140); g.font = '17px "Segoe Print", "Bradley Hand", "Comic Sans MS", cursive'; g.fillText('not mine. too round.', 230, 40);
+  right.appendChild(c);
+  para(right, 'whoever you are: there’s pine tea by the stove. the blue mug is spoken for.');
+  para(right, 'the G mug is for gloam. he doesn’t know that. don’t tell him. (tell him.)', 'old');
+  num(right, '213');
+  el.append(left, right);
+  openLook(el, 'Not one of the loose pages. This one is still being written.');
 }
 function wickScene() {
   wick.busy = true; mode = 'busy'; walkTo = null; me.vx = me.vz = 0; me.heading = Math.atan2(LADDER.x - me.x, LADDER.z - me.z);
@@ -1321,13 +1394,20 @@ function hollowTick(dt) {
   hol.flame.scale.set(0.3 + Math.sin(T * 13) * 0.03, 0.42 + Math.sin(T * 17) * 0.04, 1); hol.steam.position.y = 1.25 + (T * 0.3 % 0.3); hol.steam.material.opacity = 0.35 * (1 - (T * 0.3 % 0.3) / 0.3);
   hol.starMat.emissiveIntensity = 1.1 + Math.sin(T * 2.3) * 0.3; hol.glow.material.opacity = Math.min(1, 0.4 + 0.1 * Math.sin(T * 1.1) + (9 - wick.y) * 0.06);
   for (const s of hol.stars) if (s.isGroup) s.rotation.z = Math.sin(T * 0.8 + s.position.x) * 0.05;
-  // the story starts once you've looked at enough of Wick's things (and put the card down)
-  if (!wick.met && !wick.busy && wick.seen.size >= 3 && mode === 'play' && $('pageCard').hidden) { wick.quiet += dt; if (wick.quiet > 1.3) wickScene(); } else wick.quiet = 0;
+  // walk past one of Wick's things and your bud says what it notices (once a visit); that counts as having seen it
+  if (mode === 'play' && !wick.busy && T > hol.remarkAt) for (const [k, c] of Object.entries(CLUES)) {
+    if (!c.line || hol.remarked.has(k) || Math.hypot(me.x - c.x, me.z - c.z) > (c.reach || 1.9) * 0.95) continue;
+    hol.remarked.add(k); hol.remarkAt = T + 3; me.look = { x: c.x, z: c.z }; setTimeout(() => { if (!wick.busy) me.look = null; }, 2600); say(me, c.line, 2800);
+    if (WICK_CLUES.includes(k)) markSeen(k);
+    break;
+  }
+  // the story starts once you've noticed enough of Wick's things (and put any book or map down)
+  if (!wick.met && !wick.busy && wick.seen.size >= 3 && mode === 'play' && $('pageCard').hidden && $('lookCard').hidden) { wick.quiet += dt; if (wick.quiet > 1.3) wickScene(); } else wick.quiet = 0;
 }
 let beenHollow = false;
 function goInTree() {
   S.play('click', { gain: 0.7 });
-  fadeThen(() => { setArea('hollow'); me.x = HMAT.x; me.z = HMAT.z - 0.3; me.heading = Math.PI; if (!beenHollow) { beenHollow = true; setTimeout(() => say(me, wick.met ? 'wick? …are you home?' : 'whoa… somebody LIVES in here!', 2400), 700); } }, true);
+  fadeThen(() => { setArea('hollow'); hol.remarked.clear(); hol.remarkAt = T + 2; me.x = HMAT.x; me.z = HMAT.z - 0.3; me.heading = Math.PI; if (!beenHollow) { beenHollow = true; setTimeout(() => say(me, wick.met ? 'wick? …are you home?' : 'whoa… somebody LIVES in here!', 2400), 700); } }, true);
 }
 function goOutTree() { S.play('click', { gain: 0.7 }); fadeThen(() => { setArea('tree'); me.x = TDOOR.x; me.z = TDOOR.z + 0.3; me.heading = 0; }, true); }
 
@@ -1511,6 +1591,7 @@ addEventListener('keydown', (e) => {
   if (chat.open) { if (e.code === 'Escape') closeChat(); return; }
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   if (!$('findsCard').hidden) { if (e.code === 'Escape' || e.code === 'Enter') $('findsCard').hidden = true; return; }
+  if (!$('lookCard').hidden) { if (e.code === 'Escape' || e.code === 'Enter' || e.code === 'Space') { e.preventDefault(); closeLook(); } return; }
   if (!$('pageCard').hidden) { if (e.code === 'Escape' || e.code === 'Enter' || e.code === 'Space') { e.preventDefault(); $('pageCard').hidden = true; } return; }
   if (!$('toastCard').hidden) { if (e.code === 'Escape') $('toastCard').hidden = true; else if (e.code === 'Enter') sayToast(); return; }
   if (!$('shelfCard').hidden) { if (e.code === 'Escape') $('shelfCard').hidden = true; return; }
@@ -1692,6 +1773,8 @@ function openFinds() {
   $('findsCard').hidden = false; S.play('pop', { gain: 0.5 });
 }
 $('findsBtn').addEventListener('click', openFinds);
+$('lookClose').addEventListener('click', closeLook);
+$('lookCard').addEventListener('click', (e) => { if (e.target.id === 'lookCard') closeLook(); });
 $('pageClose').addEventListener('click', () => { $('pageCard').hidden = true; S.play('click', { gain: 0.5 }); });
 $('findsClose').addEventListener('click', () => { $('findsCard').hidden = true; S.play('click', { gain: 0.5 }); });
 $('shelfClose').addEventListener('click', () => { $('shelfCard').hidden = true; S.play('click', { gain: 0.5 }); });
@@ -1864,7 +1947,7 @@ function findAction() {
   if (area === 'hollow') {
     if (wick.busy) return null;
     offer(HMAT.x, HMAT.z + 0.3, 1.3, { label: 'Go back outside', run: goOutTree });
-    for (const [k, c] of Object.entries(CLUES)) offer(c.x, c.z, c.reach || 1.9, { label: c.label, run: () => inspect(k) });
+    for (const [k, c] of Object.entries(CLUES)) if (!c.line && !c.quiet) offer(c.x, c.z, c.reach || 1.9, { label: c.label, run: () => inspect(k) });   // only the book and the map open up
     offer(LADDER.x, LADDER.z, 1.6, wick.met ? { label: 'Call up the ladder', run: callWick } : { label: 'Look up the ladder', run: () => { me.heading = Math.atan2(LADDER.x - me.x, LADDER.z - me.z); say(me, pick(['it goes all the way up into the branches…', 'there’s a light up there…']), 2200); } });
     return near1;
   }
@@ -1883,7 +1966,7 @@ function findAction() {
   if (onPier(me.x, me.z) && me.z > SHORE + 1.6) return { label: 'Sail home', run: sailHome };
   return null;
 }
-function doAction() { if (action && $('findsCard').hidden && $('pageCard').hidden && $('shelfCard').hidden && $('toastCard').hidden) action.run(); }
+function doAction() { if (action && $('findsCard').hidden && $('pageCard').hidden && $('lookCard').hidden && $('shelfCard').hidden && $('toastCard').hidden) action.run(); }
 /* The keeper's shelf: see what's on it and who left it, and leave something of your own. */
 function openShelf() {
   walkTo = null; const list = $('shelfList'), grid = $('shelfGrid'); list.textContent = ''; grid.textContent = '';
