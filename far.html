@@ -34,6 +34,9 @@ canvas#rock { position: fixed; inset: 0; width: 100%; height: 100%; display: blo
 .bubble::after { content: ""; position: absolute; left: 50%; bottom: -6px; width: 10px; height: 10px; background: inherit; border-right: 1.5px solid var(--tag-ink); border-bottom: 1.5px solid var(--tag-ink); transform: translateX(-50%) rotate(45deg); }
 .bubble.pop { animation: pop .28s cubic-bezier(.3, 1.6, .5, 1); }
 .bubble.keeper { background: #2F3550; color: #F1F0F8; border-color: #F1F0F8; }
+.bubble.wick { background: #FFF1D2; color: #6B4630; border-color: #C9973B; font-style: italic; }
+#scope { position: fixed; inset: 0; pointer-events: none; background: radial-gradient(circle at 50% 46%, transparent 0, transparent 33vmin, rgba(20,16,30,.6) 34vmin, rgba(12,10,20,.97) 36vmin); }
+#scope[hidden] { display: none; }
 @keyframes pop { from { scale: .6; opacity: 0; } to { scale: 1; opacity: 1; } }
 .bar { position: fixed; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 8px; padding: calc(10px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right)) 0 calc(12px + env(safe-area-inset-left)); pointer-events: none; }
 .bar > * { pointer-events: auto; }
@@ -99,6 +102,7 @@ button.slot:disabled { opacity: .5; }
 </head>
 <body>
 <canvas id="rock" aria-label="Lighthouse Rock: steer your bud around the island"></canvas>
+<div id="scope" hidden></div>
 <div id="labels" aria-live="polite"></div>
 <div class="bar">
   <button class="pill" id="homeBtn" type="button" aria-label="Sail back to bud island"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg>Home</button>
@@ -596,8 +600,8 @@ function drawFace(bud) {
   bud.faceTex.needsUpdate = true;
 }
 function say(bud, text, ms = 2000) {
-  if (bud.keeper) S.babble(text, 'gloam-the-keeper', { gain: 0.9, rate: 0.72 }); else S.babble(text, bud.data.trueName || 'bud', { gain: 1.1, voice: bud.data.voice });
-  if (!bud.bubble) { bud.bubble = document.createElement('div'); bud.bubble.className = 'bubble' + (bud.keeper ? ' keeper' : ''); labels.appendChild(bud.bubble); }
+  if (bud.keeper) S.babble(text, 'gloam-the-keeper', { gain: 0.9, rate: 0.72 }); else if (bud.wick) S.babble(text, 'wick-the-old-keeper', { gain: 0.8, rate: 0.85 }); else S.babble(text, bud.data.trueName || 'bud', { gain: 1.1, voice: bud.data.voice });
+  if (!bud.bubble) { bud.bubble = document.createElement('div'); bud.bubble.className = 'bubble' + (bud.keeper ? ' keeper' : bud.wick ? ' wick' : ''); labels.appendChild(bud.bubble); }
   bud.bubble.textContent = text; bud.bubble.hidden = false;
   bud.bubble.classList.remove('pop'); void bud.bubble.offsetWidth; bud.bubble.classList.add('pop');
   bud.bubbleUntil = T + ms / 1000;
@@ -607,7 +611,7 @@ function placeBubble(bud) {
   if (!bud.bubble || bud.bubble.hidden) return;
   if (T > bud.bubbleUntil || !bud.root.visible) { bud.bubble.hidden = true; return; }
   v3.set(bud.root.position.x, bud.root.position.y + bud.height * (bud.sitScale || 1) + 0.55, bud.root.position.z).project(camera);
-  if (v3.z > 1) { bud.bubble.style.opacity = 0; return; }
+  if (v3.z > 1 || (peek && bud === me)) { bud.bubble.style.opacity = 0; return; }
   const w = bud.bubble.offsetWidth, x = clamp((v3.x + 1) / 2 * innerWidth, w / 2 + 6, innerWidth - w / 2 - 6), y = Math.max(bud.bubble.offsetHeight + 60, (1 - v3.y) / 2 * innerHeight);
   bud.bubble.style.opacity = 1; bud.bubble.style.transform = `translate(${x - w / 2}px, ${y - bud.bubble.offsetHeight - 8}px)`;
 }
@@ -728,7 +732,7 @@ async function buildDinner(list) {
 }
 function dinnerTick(dt) {
   if (!dinner.on) return;
-  const outside = area !== 'in', close = outside && area !== 'tree' && Math.hypot(me.x - DINNER.x, me.z - DINNER.z) < dinner.L / 2 + 16;
+  const outside = area !== 'in' && area !== 'hollow', close = outside && area !== 'tree' && Math.hypot(me.x - DINNER.x, me.z - DINNER.z) < dinner.L / 2 + 16;
   for (const b of dinner.guests) {
     b.root.visible = outside; if (!outside) continue;
     b.nextHop -= dt; if (b.nextHop < 0) { b.nextHop = 5 + Math.random() * 11; b.vy = 3.6; b.y = 0.01; b.happyUntil = T + 1.4; }
@@ -819,6 +823,12 @@ function zoneSpot(zone, r) {
   }
   return { x: 4, z: 20 };
 }
+// a soft round glow (the spark is a four-pointed twinkle, which looks wrong spilling out of a doorway)
+const softTex = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.35, 'rgba(255,255,255,.45)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(c);
+})();
 const sparkTex = (() => {
   const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
   g.translate(32, 32); g.fillStyle = '#fff'; g.beginPath();
@@ -873,14 +883,15 @@ function tHeight(x, z) {
   const dx = x - TI.x, dz = z - TI.z, d = Math.hypot(dx, dz);
   return TI.y + 1.3 * (1 - smooth01(d / TR)) + 0.1 * Math.sin(dx * 0.7) * Math.cos(dz * 0.6);
 }
-const TRUNK = { x: TI.x + 0.8, z: TI.z - 2.4 }, TRING = { x: TI.x - 1.4, z: TI.z + 7.4, r: 2.4 };
+const TRUNK = { x: TI.x + 0.8, z: TI.z - 2.4 }, TRING = { x: TI.x - 1.4, z: TI.z + 7.4, r: 2.4 }, TELE = { x: TI.x - 6.4, z: TI.z - 2.6 };
+const TDOOR = { x: TRUNK.x + 0.15, z: TRUNK.z + 3.25 };   // where you stand to go in through the little door
 const TPAGES = [null,
   { x: TI.x + 2.1, z: TI.z + 5.2, where: 'by the stones' },
   { x: TI.x + 6.6, z: TI.z + 0.4, where: 'in the hammock' },
-  { x: TRUNK.x - 0.2, z: TRUNK.z + 2.9, where: 'in the hollow of the trunk' },
-  { x: TI.x - 6.4, z: TI.z - 2.6, where: 'by the telescope' },
+  { x: TRUNK.x - 1.75, z: TRUNK.z + 2.85, where: 'by the little door in the trunk' },
+  { x: TI.x - 5.3, z: TI.z - 1.5, where: 'by the telescope' },
   { x: TRUNK.x - 2.6, z: TRUNK.z - 3.6, where: 'under the scarf, behind the tree' },
-  { x: TRUNK.x + 3.5, z: TRUNK.z + 3.3, where: 'under the swing' },
+  { x: TRUNK.x + 4.6, z: TRUNK.z + 4.2, where: 'under the swing' },
   { x: TI.x - 8.4, z: TI.z + 1.6, where: 'at the edge, where the moss stops' },
 ];
 const treeObstacles = [];
@@ -907,6 +918,7 @@ function buildFarTree() {
   // the tree: a thick old trunk, roots gripping the rock, a few big branches and a wide crown
   const bark = M('#6E5240', { roughness: 1 }), bark2 = M('#5C4434', { roughness: 1 }), base = tHeight(TRUNK.x, TRUNK.z);
   const trunk = cyl(1.35, 2.2, 9.5, 16, bark, TRUNK.x, base + 4.6, TRUNK.z); g.add(trunk);
+  const trunkR = (h) => 2.2 - 0.85 * (h + 0.15) / 9.5;   // the trunk's radius h above its foot
   treeObstacles.push({ x: TRUNK.x, z: TRUNK.z, r: 2.45 });
   const between = (a, b, r0, r1, m) => {   // a tapered log from point a to point b
     const o = new THREE.Mesh(new THREE.CylinderGeometry(r1, r0, a.distanceTo(b), 8), m);
@@ -919,8 +931,28 @@ function buildFarTree() {
     between(new THREE.Vector3(x0, base + 1.1, z0), new THREE.Vector3(x1, tHeight(x1, z1) - 0.25, z1), 0.62, 0.16, i % 2 ? bark : bark2);
     treeObstacles.push({ x: TRUNK.x + Math.cos(a) * 2.9, z: TRUNK.z + Math.sin(a) * 2.9, r: 0.55 });
   }
-  // the hollow in the trunk, facing the stones
-  const hollow = new THREE.Mesh(new THREE.CircleGeometry(0.85, 20), M('#2B2130')); hollow.scale.y = 1.5; hollow.position.set(TRUNK.x, base + 1.3, TRUNK.z + 1.95); hollow.rotation.x = -0.12; g.add(hollow);
+  // the little door in the trunk, facing the stones: a round-topped doorway with warm light inside, the door itself
+  // standing open, a lantern on a nail and a flat step. "Go inside the tree" takes you into Wick's hollow.
+  { const W = 0.78, H = 1.45, arch = (w, h) => { const sh = new THREE.Shape(); sh.moveTo(-w, 0); sh.lineTo(w, 0); sh.lineTo(w, h); sh.absarc(0, h, w, 0, Math.PI, false); sh.lineTo(-w, 0); return sh; };
+    const d = new THREE.Group(), warm = new THREE.MeshBasicMaterial({ color: 0xFFC77A }), frameM = M('#4A3426', { roughness: 1 });
+    d.add(new THREE.Mesh(new THREE.ShapeGeometry(arch(W, H), 12), warm));
+    const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: softTex, color: 0xFFC77A, transparent: true, opacity: 0.45, depthWrite: false, blending: THREE.AdditiveBlending })); glow.position.set(0, 1.0, 0.35); glow.scale.set(2.6, 2.8, 1); d.add(glow); ftree.doorGlow = glow;
+    const rimShape = arch(W + 0.17, H), gap = new THREE.Path(); gap.moveTo(-W, -0.01); gap.lineTo(W, -0.01); gap.lineTo(W, H); gap.absarc(0, H, W, 0, Math.PI, false); gap.lineTo(-W, -0.01); rimShape.holes.push(gap);
+    const rim = new THREE.Mesh(new THREE.ExtrudeGeometry(rimShape, { depth: 0.2, bevelEnabled: false, curveSegments: 12 }), frameM); rim.position.z = -0.08; d.add(rim);
+    // the door, swung open on its left hinge
+    const hinge = new THREE.Group(), leaf = new THREE.Mesh(new THREE.ExtrudeGeometry(arch(W - 0.03, H), { depth: 0.07, bevelEnabled: false, curveSegments: 12 }), M('#8A5A36', { roughness: 0.9 }));
+    leaf.position.x = W - 0.03; hinge.add(leaf);
+    for (const y of [0.35, 0.95, 1.55]) hinge.add(box(W * 2 - 0.12, 0.06, 0.02, M('#6B4630'), W - 0.03, y, 0.08));   // planks
+    hinge.add(ball(0.06, M('#E8B04A', { roughness: 0.3 }), W * 2 - 0.25, 0.85, 0.12, 8));
+    hinge.position.set(-W - 0.02, 0, 0.05); hinge.rotation.y = -1.35; d.add(hinge);
+    // a lantern on a nail, and the step
+    const lan = makeFind(THREE, 'lantern'); lan.scale.setScalar(0.75); lan.position.set(W + 0.42, H + 0.15, 0.3); d.add(lan);
+    const z0 = TRUNK.z + 2.3, y0 = tHeight(TRUNK.x, z0) - 0.04;
+    d.position.set(TRUNK.x, y0, z0); d.rotation.x = -0.09; g.add(d);
+    const step = cyl(0.62, 0.7, 0.16, 9, M('#9197A6', { flatShading: true }), TRUNK.x, tHeight(TRUNK.x, z0 + 0.75) + 0.03, z0 + 0.75); step.scale.z = 0.6; g.add(step); }
+  // a knothole high on the east side: the squirrels' front door
+  { const h = 5.4, r = trunkR(h) + 0.02, kh = new THREE.Mesh(new THREE.CircleGeometry(0.34, 14), M('#2B2130')); kh.scale.y = 1.3; kh.position.set(TRUNK.x + r, base + h, TRUNK.z); kh.rotation.y = Math.PI / 2; g.add(kh);
+    const lip = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.08, 5, 14), bark2); lip.scale.y = 1.3; lip.position.copy(kh.position); lip.rotation.y = Math.PI / 2; g.add(lip); }
   for (const [a, len, y] of [[0.5, 6, 7.6], [2.3, 5.5, 8.4], [3.9, 6.2, 7.9], [5.3, 5, 8.8]]) {
     const b = cyl(0.3, 0.6, len, 8, bark, TRUNK.x + Math.cos(a) * len * 0.4, base + y + 0.9, TRUNK.z + Math.sin(a) * len * 0.4);
     b.rotation.order = 'YZX'; b.rotation.y = -a; b.rotation.z = Math.PI / 2 - 0.55; g.add(b);
@@ -957,17 +989,60 @@ function buildFarTree() {
       const seg = box(Math.hypot(xb - xa, yb - ya) + 0.02, 0.05, 0.85, k % 2 ? cloth : M('#D9AA52', { roughness: 1 }), (xa + xb) / 2, (ya + yb) / 2, z); seg.rotation.z = Math.atan2(yb - ya, xb - xa); g.add(seg);
     }
     treeObstacles.push({ x, z, r: 0.55 }); }
-  { const x = TI.x - 3.6, z = TI.z + 2.6, y = tHeight(x, z), iron = M('#3A3F4F', { roughness: 0.6 });
-    g.add(cyl(0.32, 0.36, 0.55, 10, iron, x, y + 0.3, z), cyl(0.07, 0.07, 1.2, 6, iron, x - 0.1, y + 1.1, z - 0.1), cyl(0.09, 0.07, 0.16, 8, M('#E0715B'), x + 0.12, y + 0.65, z + 0.05));
-    treeObstacles.push({ x, z, r: 0.5 }); }
-  { const x = TI.x - 6.4, z = TI.z - 2.6, y = tHeight(x, z), brass = M('#C9A24A', { roughness: 0.35 }), wood = mat('#7A5233');
-    for (let i = 0; i < 3; i++) { const a = i / 3 * Math.PI * 2, l = cyl(0.03, 0.03, 1.5, 4, wood, x + Math.cos(a) * 0.3, y + 0.7, z + Math.sin(a) * 0.3); l.rotation.set(Math.sin(a) * 0.22, 0, -Math.cos(a) * 0.22); g.add(l); }
-    const tube = cyl(0.08, 0.13, 1.3, 10, brass, x + 0.25, y + 1.75, z - 0.2); tube.rotation.set(-0.5, 0, -0.55); g.add(tube); treeObstacles.push({ x, z, r: 0.5 }); }
+  // Wick's little stove: pot-bellied, on three feet, with a glowing door, a kettle on top, firewood and a mug on a stump
+  { const x = TI.x - 3.6, z = TI.z + 2.6, y = tHeight(x, z), iron = M('#3A3F4F', { roughness: 0.6 }), st = new THREE.Group();
+    const fire = new THREE.MeshStandardMaterial({ color: toLinear('#FFB45A'), emissive: toLinear('#FF8A2A'), emissiveIntensity: 1.4 }); ftree.stoveFire = fire;
+    for (let i = 0; i < 3; i++) { const a = i / 3 * Math.PI * 2 + 0.5; st.add(cyl(0.045, 0.06, 0.22, 5, iron, Math.cos(a) * 0.24, 0.11, Math.sin(a) * 0.24)); }
+    const belly = ball(0.34, iron, 0, 0.52, 0, 14); belly.scale.y = 1.08; st.add(belly);
+    st.add(cyl(0.29, 0.29, 0.07, 14, iron, 0, 0.88, 0), cyl(0.36, 0.36, 0.05, 14, iron, 0, 0.27, 0));
+    const fd = new THREE.Mesh(new THREE.CircleGeometry(0.13, 12), fire); fd.position.set(0, 0.5, 0.345); st.add(fd);
+    st.add(cyl(0.06, 0.06, 0.95, 8, iron, -0.12, 1.35, -0.14), cyl(0.13, 0.13, 0.05, 8, iron, -0.12, 1.84, -0.14));   // the pipe and its little hat
+    const k = ball(0.15, M('#6E8FD9', { roughness: 0.4 }), 0.1, 1.02, 0.08, 12); k.scale.y = 0.8; st.add(k);
+    const spout = cyl(0.02, 0.035, 0.17, 5, M('#6E8FD9'), 0.27, 1.05, 0.08); spout.rotation.z = -0.9; st.add(spout);
+    const hdl = new THREE.Mesh(new THREE.TorusGeometry(0.09, 0.015, 4, 12, Math.PI), iron); hdl.position.set(0.1, 1.1, 0.08); st.add(hdl);
+    for (let i = 0; i < 5; i++) { const lg = cyl(0.075, 0.075, 0.62, 6, mat(i % 2 ? '#8A5C38' : '#7A5233'), 0.62 + (i < 3 ? i * 0.16 : 0.08 + (i - 3) * 0.16), 0.08 + (i < 3 ? 0 : 0.14), 0); lg.rotation.x = Math.PI / 2; st.add(lg); }
+    st.add(cyl(0.2, 0.24, 0.42, 9, mat('#8A5C38'), -0.72, 0.21, 0.36), cyl(0.07, 0.06, 0.14, 8, M('#E0715B'), -0.72, 0.49, 0.36));
+    st.position.set(x, y, z); st.rotation.y = 0.45; g.add(st);
+    treeObstacles.push({ x, z, r: 0.5 }, { x: x - 0.45, z: z + 0.6, r: 0.3 }); }
+  // Wick's telescope: a brass-and-navy refractor on a wooden tripod, tied so it can't slip, and aimed at the
+  // lighthouse. "Look through the telescope" shows you the lamp (and Gloam, if it's outside).
+  { const x = TELE.x, z = TELE.z, y = tHeight(x, z), brass = M('#D9AE52', { roughness: 0.32, metalness: 0.55 }), wood = M('#8A5C38', { roughness: 0.9 }), navy = M('#2E3A5C', { roughness: 0.45 });
+    const head = new THREE.Vector3(x, y + 1.42, z);
+    for (let i = 0; i < 3; i++) { const a = i / 3 * Math.PI * 2 + 0.3, fx = x + Math.cos(a) * 0.64, fz = z + Math.sin(a) * 0.64, foot = new THREE.Vector3(fx, tHeight(fx, fz), fz);
+      between(head, foot, 0.035, 0.055, wood); g.add(ball(0.055, brass, fx, foot.y + 0.03, fz, 6)); }
+    const tray = cyl(0.27, 0.27, 0.03, 3, wood, x, y + 0.72, z); tray.rotation.y = 0.3; g.add(tray, box(0.22, 0.06, 0.16, M('#B5524A'), x, y + 0.76, z));
+    g.add(cyl(0.11, 0.13, 0.12, 10, brass, x, y + 1.46, z));
+    const aim = new THREE.Vector3(LH.x, HILL + 0.5 + TOWER_H + 1.05, LH.z), dx = aim.x - x, dz = aim.z - z, pivot = new THREE.Vector3(x, y + 1.72, z);
+    const yawG = new THREE.Group(); yawG.position.copy(pivot); yawG.rotation.y = Math.atan2(dx, dz); g.add(yawG);
+    yawG.add(cyl(0.12, 0.12, 0.04, 12, brass, 0, -0.2, 0), box(0.035, 0.26, 0.1, brass, -0.15, -0.08, 0), box(0.035, 0.26, 0.1, brass, 0.15, -0.08, 0));
+    const tube = new THREE.Group(); tube.rotation.x = -Math.atan2(aim.y - pivot.y, Math.hypot(dx, dz)); yawG.add(tube);
+    const along = (o, zc) => { o.rotation.x = Math.PI / 2; o.position.z = zc; tube.add(o); return o; };
+    along(cyl(0.12, 0.095, 1.5, 16, navy), 0.2);
+    along(cyl(0.155, 0.14, 0.42, 16, navy), 1.08);
+    for (const [r, zc] of [[0.165, 0.88], [0.165, 1.28], [0.13, 0.32], [0.112, -0.12], [0.105, -0.52]]) along(cyl(r, r, 0.05, 16, brass), zc);
+    const lens = new THREE.Mesh(new THREE.CircleGeometry(0.135, 16), new THREE.MeshStandardMaterial({ color: toLinear('#9CC8F0'), emissive: toLinear('#5C8FC2'), emissiveIntensity: 0.4, roughness: 0.05, metalness: 0.4 })); lens.position.z = 1.26; tube.add(lens);
+    along(cyl(0.055, 0.06, 0.24, 10, brass), -0.66); along(cyl(0.045, 0.05, 0.13, 10, M('#2B2130')), -0.84);
+    const knob = cyl(0.03, 0.03, 0.18, 6, brass, 0.08, -0.06, -0.66); knob.rotation.z = Math.PI / 2; tube.add(knob);
+    for (const zc of [0.05, 0.55]) { const post = box(0.03, 0.1, 0.03, brass, 0, 0.16, zc); tube.add(post); }
+    const fnd = cyl(0.04, 0.034, 0.62, 8, navy); fnd.rotation.x = Math.PI / 2; fnd.position.set(0, 0.23, 0.3); tube.add(fnd);
+    // and a rope from the tube down to a peg, so nobody bumps it off the lamp
+    between(new THREE.Vector3(x, y + 1.62, z).addScaledVector(new THREE.Vector3(dx, 0, dz).normalize(), 0.6), new THREE.Vector3(x + dx / Math.hypot(dx, dz) * 1.1, tHeight(x + dx / Math.hypot(dx, dz) * 1.1, z + dz / Math.hypot(dx, dz) * 1.1) + 0.1, z + dz / Math.hypot(dx, dz) * 1.1), 0.012, 0.012, mat('#F4EBDD'));
+    g.updateMatrixWorld(true);
+    const dir = new THREE.Vector3(0, 0, 1).transformDirection(tube.matrixWorld), front = tube.localToWorld(new THREE.Vector3(0, 0, 1.4)), hd = Math.hypot(dx, dz);
+    ftree.tele = { dir, front, stand: { x: x - dx / hd * 1.25, z: z - dz / hd * 1.25 }, yaw: Math.atan2(dx, dz) };
+    treeObstacles.push({ x, z, r: 0.55 }); }
   { const sc = box(0.32, 1.0, 0.05, M('#B5524A', { roughness: 1 }), TRUNK.x - 2.4, base + 5.4, TRUNK.z - 2.6); sc.rotation.y = 0.6; g.add(sc); }
-  // a rope swing on the south branch
-  { const sw = new THREE.Group(), rope = mat('#F4EBDD'), L = 5.2;
-    sw.add(cyl(0.015, 0.015, L, 4, rope, -0.35, -L / 2, 0), cyl(0.015, 0.015, L, 4, rope, 0.35, -L / 2, 0), box(0.9, 0.07, 0.3, mat('#B5703E'), 0, -L, 0));
-    sw.position.set(TRUNK.x + 3.4, base + 6.9, TRUNK.z + 2.2); g.add(sw); ftree.swing = sw; }
+  // a rope swing on its own low branch: "Hop on the swing" and it's yours
+  { const p0 = new THREE.Vector3(TRUNK.x + 1.1, base + 6.4, TRUNK.z + 0.75), p1 = new THREE.Vector3(TRUNK.x + 4.9, base + 7.2, TRUNK.z + 3.1);
+    between(p0, p1, 0.42, 0.2, bark);
+    const tuft = new THREE.Mesh(new THREE.IcosahedronGeometry(1.1, 1), leafB); tuft.position.copy(p1).add(new THREE.Vector3(0.3, 0.3, 0.2)); g.add(tuft);
+    const sx = TRUNK.x + 3.4, u = (sx - p0.x) / (p1.x - p0.x), sz = lerp(p0.z, p1.z, u), py = lerp(p0.y, p1.y, u) - 0.25, L = py - tHeight(sx, sz) - 0.62, rope = mat('#F4EBDD');
+    const sw = new THREE.Group(); sw.rotation.order = 'YXZ'; sw.rotation.y = -Math.atan2(p1.z - p0.z, p1.x - p0.x);
+    sw.add(cyl(0.022, 0.022, L, 4, rope, -0.72, -L / 2, 0), cyl(0.022, 0.022, L, 4, rope, 0.72, -L / 2, 0));
+    const seat = box(1.7, 0.09, 0.42, mat('#B5703E'), 0, -L, 0); sw.add(seat);
+    for (const s of [-1, 1]) sw.add(ball(0.05, rope, s * 0.72, -L + 0.07, 0, 6), cyl(0.05, 0.05, 0.12, 6, rope, s * 0.72, -0.02, 0));
+    sw.position.set(sx, py, sz); g.add(sw); ftree.swing = sw; ftree.swingSeat = seat; ftree.swingAt = { x: sx, z: sz, yaw: sw.rotation.y, L }; ftree.branch = { p0, p1 };
+    treeObstacles.push({ x: sx, z: sz, r: 0.5 }); }
   // the journal pages (and the letter)
   for (let n = 1; n < TPAGES.length; n++) {
     const p = TPAGES[n], pg = new THREE.Group();
@@ -990,7 +1065,8 @@ function farTreeTick(dt) {
   const night = NIGHT > 0.5;
   for (const s of ftree.stars) { s.g.rotation.z = Math.sin(T * 0.9 + s.ph) * 0.06; s.g.rotation.x = Math.cos(T * 0.7 + s.ph) * 0.05; }
   ftree.starMat.emissiveIntensity = (night ? 1.6 : 0.5) + Math.sin(T * 2) * 0.15;
-  if (ftree.swing) ftree.swing.rotation.x = Math.sin(T * 0.8) * (0.08 + WX.wind * 0.2);
+  if (ftree.swing && !ride.on) swingTo(dt);
+  if (ftree.stoveFire) ftree.stoveFire.emissiveIntensity = 1.2 + Math.sin(T * 8) * 0.2 + Math.sin(T * 21) * 0.1;
   for (const s of ftree.stones) { s.lit = Math.max(0, s.lit - dt * 0.3); s.m.emissiveIntensity = s.lit * 1.4 + 0.12 * (0.5 + 0.5 * Math.sin(T * 1.3)); }
   for (const p of ftree.pages) if (p) {
     const found = away.pages.includes(p.n);
@@ -1009,6 +1085,292 @@ function farTreeTick(dt) {
     const f = ftree.falling[i]; f.t += dt; f.s.position.y -= dt * 2.2; f.s.position.x += Math.sin(f.t * 1.5) * dt * 0.6 + f.vx * dt; f.s.material.rotation = f.t;
     if (f.s.position.y < tHeight(TRUNK.x, TRUNK.z) + 13) { ftree.g.remove(f.s); f.s.material.dispose(); ftree.falling.splice(i, 1); }
   }
+}
+
+/* ---------------- squirrels ----------------
+   The Far Tree's squirrels (cousins of the acorn thieves in Acorn Heist, and of the note-leaver in the wood). Two
+   play chase round a loop: out of the little door, round the roots, up the trunk into the knothole, down the back
+   and in again. A third sits up on the swing's branch. One more lives in the hollow, guarding its acorn
+   experiment. Each follows a list of points; at a "hide" point it ducks out of sight for a while. */
+const squirrels = [];
+function squirrelMesh() {
+  const g = new THREE.Group(), fur = mat('#B5652B'), pale = mat('#F2D2A8'), dark = mat('#1D1C2B'), head = new THREE.Group();
+  const body = ball(0.3, fur, 0, 0.32, 0, 10); body.scale.set(0.85, 0.9, 1.15); g.add(body, ball(0.21, pale, 0, 0.29, 0.17, 8));
+  head.position.set(0, 0.6, 0.28); head.add(ball(0.22, fur, 0, 0, 0, 10), ball(0.035, dark, 0, -0.02, 0.22, 6)); g.add(head);
+  for (const s of [-1, 1]) { const ear = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.15, 6), fur); ear.position.set(s * 0.12, 0.22, -0.02); head.add(ear, ball(0.04, dark, s * 0.1, 0.05, 0.19, 6)); }
+  const tail = new THREE.Group(); for (const [y, z, r] of [[0.25, -0.35, 0.19], [0.52, -0.5, 0.24], [0.82, -0.46, 0.25], [1.03, -0.3, 0.2]]) tail.add(ball(r, fur, 0, y, z, 8));
+  g.add(tail); g.scale.setScalar(0.72); return { g, head, tail };
+}
+function buildSquirrels() {
+  const base = tHeight(TRUNK.x, TRUNK.z), trunkR = (h) => 2.2 - 0.85 * (h + 0.15) / 9.5, V = (x, y, z) => new THREE.Vector3(x, y, z);
+  const ground = (x, z, o = {}) => ({ p: V(x, tHeight(x, z), z), ...o });
+  const onBark = (a, h, o = {}) => { const r = trunkR(h) + 0.1; return { p: V(TRUNK.x + Math.cos(a) * r, base + h, TRUNK.z + Math.sin(a) * r), up: V(Math.cos(a), 0, Math.sin(a)), ...o }; };
+  const onBranch = (u, o = {}) => { const { p0, p1 } = ftree.branch; return { p: p0.clone().lerp(p1, u).add(V(0, lerp(0.42, 0.2, u) - 0.02, 0)), ...o }; };
+  const loop = [
+    { p: V(TRUNK.x, tHeight(TRUNK.x, TRUNK.z + 2.25), TRUNK.z + 2.05), hide: 2.5 }, ground(TRUNK.x + 0.3, TRUNK.z + 3.1, { wait: 0.5 }), ground(TRUNK.x + 2.7, TRUNK.z + 3.5),
+    ground(TRUNK.x + 3.5, TRUNK.z + 0.9, { wait: 0.7 }), onBark(0.25, 0.25), onBark(0.1, 3.2), onBark(0, 5.4, { hide: 3 }), onBark(-0.5, 3.4), onBark(-0.8, 0.3),
+    ground(TRUNK.x + 2.0, TRUNK.z - 3.5, { wait: 0.8 }), ground(TRUNK.x - 2.5, TRUNK.z - 2.9), ground(TRUNK.x - 3.4, TRUNK.z + 0.6, { wait: 0.6 }), ground(TRUNK.x - 1.4, TRUNK.z + 3.1),
+  ];
+  const perch = [onBark(0, 5.4, { hide: 7 }), onBark(0.4, 6.1), onBranch(0.35, { wait: 4 }), onBranch(0.75, { wait: 5 }), onBranch(0.35), onBark(0.4, 6.1)];
+  const H = (x, z, o = {}) => ({ p: V(x, HOL_Y, z), ...o });
+  const inside = [H(3.0, 0.55, { wait: 7 }), H(2.0, 1.6), H(0.6, 2.6, { wait: 1.2 }), H(-0.9, 1.9, { wait: 0.8 }), H(1.4, 0.4)];
+  for (const [route, i, area, start] of [[loop, 0, 'tree', 0], [loop, 0, 'tree', 1], [perch, 0, 'tree', 0], [inside, 0, 'hollow', 0]]) {
+    const q = { ...squirrelMesh(), route, i: start, u: 0, wait: 1 + Math.random() * 2, hidden: !!route[start].hide, area, ph: Math.random() * 6 };
+    q.g.position.copy(route[start].p); scene.add(q.g); squirrels.push(q);
+  }
+  squirrels[1].wait = squirrels[0].wait + 0.9;   // the second one is always chasing the first
+}
+function squirrelTick(dt) {
+  for (const q of squirrels) {
+    if (q.area !== area) { q.g.visible = false; continue; }
+    const n = q.route.length, a = q.route[q.i], b = q.route[(q.i + 1) % n];
+    q.tail.rotation.y = Math.sin(T * (q.wait > 0 ? 3 : 14) + q.ph) * (q.wait > 0 ? 0.2 : 0.35);
+    if (q.wait > 0) { q.wait -= dt; q.g.visible = !q.hidden; q.head.rotation.x = Math.max(0, Math.sin(T * 9 + q.ph)) * 0.25; continue; }
+    q.g.visible = true; q.head.rotation.x = 0;
+    const len = a.p.distanceTo(b.p) || 0.01, climb = a.up && b.up;
+    q.u += dt * (climb ? 2.4 : 3.6) / len;
+    if (q.u >= 1) { q.i = (q.i + 1) % n; q.u = 0; const c = q.route[q.i]; q.wait = c.hide || c.wait || 0; q.hidden = !!c.hide; continue; }
+    q.g.position.lerpVectors(a.p, b.p, q.u);
+    if (!climb) q.g.position.y += Math.abs(Math.sin(q.u * len * 3.4)) * 0.12;
+    q.g.up.copy(climb ? a.up : up); q.g.lookAt(b.p.x, climb ? b.p.y : q.g.position.y + (b.p.y - a.p.y) / len * 0.5, b.p.z);
+  }
+}
+
+/* ---------------- inside the Far Tree ----------------
+   Wick's hollow: one round room inside the trunk, drawn like the lighthouse room with its front wall away. The
+   floor is the tree's own rings. Everything in here is a clue to Wick, who is never quite home: look at three of
+   them and he talks to you from the top of the ladder (he's only ever a light; you never see him). It sits out
+   of the way underneath, like the lighthouse room; the outdoors is hidden while you're in. */
+const HOL_Y = -160, HR = 4.3;
+const hollow = new THREE.Group(); hollow.position.y = HOL_Y; hollow.visible = false; scene.add(hollow);
+const hollowObstacles = [], hollowPlane = new THREE.Plane(up, -HOL_Y);
+const HMAT = { x: 0, z: HR - 0.9 }, LADDER = { x: 2.05, z: -3.05 };
+const onWall = (deg, r = HR - 0.04) => { const a = deg * Math.PI / 180; return { x: Math.sin(a) * r, z: Math.cos(a) * r, ry: a + Math.PI }; };
+// the things to look at: where they are, the button, and what the card says
+const CLUES = {
+  kettle: { x: -2.95, z: -1.1, label: 'Look at the stove', title: 'A little stove', text: 'The kettle on top is still warm. Beside it, a cup with two spoons of pine needles in it, waiting for the water. Somebody was here a minute ago.' },
+  mugs: { x: -0.2, z: -0.6, reach: 1.75, label: 'Look at the table', title: 'Two mugs', text: 'One is half full and still steaming. The other is clean, turned upside down, with a G painted on the side. There’s dust on top of it, the way there is on something nobody uses but nobody puts away either.' },
+  chart: { ...onWall(215, 3.6), label: 'Look at the star map', title: 'A map of the sky', text: 'Pencil on a sheet of bark-paper, crowded with tiny stars. Every one is ticked off, once it was hung back up. In the bottom corner, drawn very carefully, is a lighthouse with its lamp lit. Underneath it is a row of tally marks too long to count, and two words: “still lit.”' },
+  jars: { ...onWall(180, 3.6), label: 'Look at the jars', title: 'Jars of fallen stars', text: 'Each star is wrapped in a scrap of moss, like a bandage. The labels say things like “too dim to hang. resting.” and “cracked. better by tuesday.” One jar is empty, with its lid off. Its label says: “this one tried to walk off. keep an eye on it.”' },
+  book: { x: 2.95, z: -1.35, label: 'Read the open book', title: 'Wick’s newest journal', text: () => away.letter ? 'the stones hummed twice this week. both ways. somebody carried my letter home. i don’t know what he said. i don’t want to know. (i want to know.)' : 'someone has been finding my pages. small round footprints by the stones, and none of them mine. i left the sealed one where it would be found. if you’re reading this, small one: is the lamp still lit? i can see it from the top branches. i just like to be told.', note: 'Not one of the loose pages. This one is still being written.' },
+  window: { ...onWall(118, 3.6), label: 'Look out the little window', title: 'A round window', text: 'A knothole, worn smooth, just big enough to look through. There’s a spyglass tied in it so it can’t slip. It’s pointed south. At the lighthouse.' },
+  bed: { x: -2.9, z: 1.05, label: 'Look at the bed', title: 'A bed of moss', text: 'Moss, a patched blanket, and a pillow stuffed with leaves. It’s been slept in, but not for long. Under the pillow is a lighthouse keeper’s whistle, very old and very polished.' },
+  acorns: { x: 3.05, z: 0.75, label: 'Look at the acorn pile', title: 'A heap of acorns', text: 'Sorted very carefully: right way up on one side, upside down on the other. A tiny sign, in tiny writing: “EXPERIMENT IN PROGRESS. DO NOT TOUCH. this means you, wick.”' },
+};
+const WICK_CLUES = ['kettle', 'mugs', 'chart', 'jars', 'book', 'window', 'bed'];
+const hol = { fire: null, light: null, stars: [], glow: null };
+function buildHollow() {
+  const H = hollow, wood = M('#9C6B43'), dark = M('#6B4630');
+  // the floor: the tree's own rings
+  { const c = document.createElement('canvas'); c.width = c.height = 512; const g = c.getContext('2d'), gr = g.createRadialGradient(256, 256, 8, 256, 256, 256);
+    gr.addColorStop(0, '#E0B882'); gr.addColorStop(1, '#B98954'); g.fillStyle = gr; g.fillRect(0, 0, 512, 512);
+    const sr = seededRng('hollow rings');
+    for (let r = 6; r < 256; r += 7 + sr() * 10) { g.strokeStyle = `rgba(110,70,40,${0.18 + sr() * 0.25})`; g.lineWidth = 1 + sr() * 2.5; g.beginPath(); for (let i = 0; i <= 80; i++) { const t = i / 80 * Math.PI * 2, rr = r * (1 + 0.025 * Math.sin(t * 3 + r) + 0.015 * Math.sin(t * 7)); i ? g.lineTo(256 + Math.cos(t) * rr, 256 + Math.sin(t) * rr) : g.moveTo(256 + rr, 256); } g.stroke(); }
+    g.strokeStyle = 'rgba(90,55,30,.35)'; g.lineWidth = 2; for (const a of [0.7, 2.6, 4.4]) { g.beginPath(); g.moveTo(256 + Math.cos(a) * 60, 256 + Math.sin(a) * 60); g.lineTo(256 + Math.cos(a + 0.05) * 240, 256 + Math.sin(a + 0.05) * 240); g.stroke(); }
+    const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding;
+    const floor = new THREE.Mesh(new THREE.CircleGeometry(HR, 48), new THREE.MeshStandardMaterial({ map: t, roughness: 0.85 })); floor.rotation.x = -Math.PI / 2; H.add(floor);
+    H.add(cyl(HR + 0.4, HR + 0.4, 0.5, 48, M('#5C4434'), 0, -0.26, 0)); }
+  // the walls: the inside of the trunk, pale wood with its grain running up, open toward you, and bark outside
+  { const c = document.createElement('canvas'); c.width = 512; c.height = 256; const g = c.getContext('2d'); g.fillStyle = '#D7AE7E'; g.fillRect(0, 0, 512, 256);
+    const sr = seededRng('hollow grain');
+    for (let i = 0; i < 90; i++) { const x = sr() * 512; g.strokeStyle = `rgba(120,78,44,${0.12 + sr() * 0.22})`; g.lineWidth = 1 + sr() * 3; g.beginPath(); g.moveTo(x, 0); g.bezierCurveTo(x + (sr() - 0.5) * 30, 90, x + (sr() - 0.5) * 30, 170, x + (sr() - 0.5) * 20, 256); g.stroke(); }
+    const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; t.wrapS = THREE.RepeatWrapping; t.repeat.set(3, 1);
+    const arc = [Math.PI - 2.2, 4.4];
+    const wall = new THREE.Mesh(new THREE.CylinderGeometry(HR, HR, 4.6, 48, 1, true, ...arc), new THREE.MeshStandardMaterial({ map: t, roughness: 0.95, side: THREE.BackSide })); wall.position.y = 2.3; H.add(wall);
+    const shell = new THREE.Mesh(new THREE.CylinderGeometry(HR + 0.4, HR + 0.4, 4.6, 48, 1, true, ...arc), M('#6E5240', { roughness: 1 })); shell.position.y = 2.3; H.add(shell);
+    const rim = new THREE.Mesh(new THREE.RingGeometry(HR, HR + 0.4, 48, 1, arc[0] - Math.PI / 2, arc[1]), M('#C89B6A', { side: THREE.DoubleSide })); rim.rotation.x = -Math.PI / 2; rim.position.y = 4.6; H.add(rim);
+    for (const a of [arc[0], arc[0] + arc[1]]) { const e = box(0.4, 4.6, 0.12, M('#C89B6A'), Math.sin(a) * (HR + 0.2), 2.3, Math.cos(a) * (HR + 0.2)); e.rotation.y = a + Math.PI / 2; H.add(e); } }
+  // roots poking in low down round the wall
+  for (const deg of [140, 200, 262, 300]) { const a = deg * Math.PI / 180, r0 = HR + 0.1, r1 = HR - 0.7, x0 = Math.sin(a) * r0, z0 = Math.cos(a) * r0, x1 = Math.sin(a + 0.12) * r1, z1 = Math.cos(a + 0.12) * r1;
+    const v0 = new THREE.Vector3(x0, 0.5, z0), v1 = new THREE.Vector3(x1, 0.05, z1), o = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.22, v0.distanceTo(v1), 7), M('#6E5240', { roughness: 1 }));
+    o.position.copy(v0).add(v1).multiplyScalar(0.5); o.quaternion.setFromUnitVectors(up, v1.clone().sub(v0).normalize()); H.add(o); }
+  // the ladder up into the branches, and the warm light up there where Wick comes and goes
+  { const g = new THREE.Group(); for (const s of [-1, 1]) g.add(box(0.08, 7, 0.08, wood, s * 0.32, 3.5, 0)); for (let i = 0; i < 16; i++) g.add(box(0.64, 0.06, 0.07, dark, 0, 0.35 + i * 0.42, 0));
+    g.position.set(LADDER.x, 0, LADDER.z); g.rotation.y = Math.atan2(-LADDER.x, -LADDER.z); g.rotation.x = -0.1; H.add(g); hollowObstacles.push({ x: LADDER.x, z: LADDER.z, r: 0.5 });
+    const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: softTex, color: 0xFFD98A, transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending })); glow.scale.set(3, 3, 1); glow.position.set(LADDER.x, 6.6, LADDER.z - 0.4); H.add(glow); hol.glow = glow; }
+  // the stove, with the kettle on
+  { const { x, z } = CLUES.kettle, iron = M('#3A3F4F', { roughness: 0.6 }), fire = new THREE.MeshStandardMaterial({ color: toLinear('#FFB45A'), emissive: toLinear('#FF8A2A'), emissiveIntensity: 1.5 });
+    const st = new THREE.Group(); st.position.set(x, 0, z); st.rotation.y = Math.atan2(-x, -z); H.add(st);
+    const belly = ball(0.42, iron, 0, 0.6, 0, 14); belly.scale.y = 1.05; st.add(belly, cyl(0.36, 0.36, 0.08, 14, iron, 0, 1.04, 0), cyl(0.07, 0.07, 3.6, 8, iron, 0, 2.9, -0.2));
+    for (let i = 0; i < 3; i++) { const a = i / 3 * Math.PI * 2 + 0.5; st.add(cyl(0.05, 0.06, 0.24, 5, iron, Math.cos(a) * 0.3, 0.12, Math.sin(a) * 0.3)); }
+    const fd = new THREE.Mesh(new THREE.CircleGeometry(0.16, 12), fire); fd.position.set(0, 0.58, 0.43); st.add(fd);
+    const k = ball(0.18, M('#6E8FD9', { roughness: 0.4 }), 0.05, 1.22, 0.05, 12); k.scale.y = 0.8; st.add(k);
+    const spout = cyl(0.025, 0.04, 0.2, 5, M('#6E8FD9'), 0.25, 1.26, 0.05); spout.rotation.z = -0.9; st.add(spout);
+    hol.fire = fire; hol.light = new THREE.PointLight(0xFFA95A, 0.9, 10, 2); hol.light.position.set(x * 0.7, 1.2, z * 0.7); H.add(hol.light);
+    hollowObstacles.push({ x, z, r: 0.75 }); }
+  // the table in the middle: two stools, two mugs (one warm, one never used)
+  { const { x, z } = CLUES.mugs; H.add(cyl(0.7, 0.7, 0.08, 20, wood, x, 0.86, z), cyl(0.1, 0.16, 0.84, 8, dark, x, 0.42, z), cyl(0.36, 0.4, 0.06, 12, dark, x, 0.03, z));
+    for (const [dx, dz] of [[-0.95, 0.35], [0.85, 0.5]]) H.add(cyl(0.26, 0.24, 0.5, 10, M('#8A5C38'), x + dx, 0.25, z + dz));
+    const m1 = cyl(0.09, 0.08, 0.17, 10, M('#E0715B'), x - 0.2, 0.98, z + 0.15), m2 = cyl(0.08, 0.09, 0.17, 10, M('#6E8FD9'), x + 0.25, 0.98, z - 0.1);
+    const steam = new THREE.Sprite(new THREE.SpriteMaterial({ map: sparkTex, color: 0xFFFFFF, transparent: true, opacity: 0.35, depthWrite: false })); steam.position.set(x - 0.2, 1.25, z + 0.15); steam.scale.set(0.35, 0.5, 1); hol.steam = steam;
+    const gTex = signTex([['G', 90]], { w: 128, h: 128, bg: '#6E8FD9', ink: '#F4EBDD' }), gl = new THREE.Mesh(new THREE.PlaneGeometry(0.11, 0.11), new THREE.MeshBasicMaterial({ map: gTex })); gl.position.set(x + 0.25, 0.98, z - 0.1 + 0.091);
+    H.add(m1, m2, steam, gl); hollowObstacles.push({ x, z, r: 0.85 }); }
+  // the star map on the wall
+  { const c = document.createElement('canvas'); c.width = 384; c.height = 288; const g = c.getContext('2d'); g.fillStyle = '#EFE2C4'; g.fillRect(0, 0, 384, 288); g.strokeStyle = '#8A6B52'; g.lineWidth = 6; g.strokeRect(3, 3, 378, 282);
+    const sr = seededRng('wick map'); g.fillStyle = '#3A2A1E'; g.strokeStyle = 'rgba(58,42,30,.5)'; g.lineWidth = 1.5;
+    let px = 0, py = 0; for (let i = 0; i < 46; i++) { const x = 20 + sr() * 344, y = 18 + sr() * 190, r = 1.5 + sr() * 3; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); if (i % 5 && i < 30) { g.beginPath(); g.moveTo(px, py); g.lineTo(x, y); g.stroke(); } g.font = '600 11px sans-serif'; if (sr() < 0.6) g.fillText('✓', x + 4, y - 3); px = x; py = y; }
+    // the little lighthouse in the corner, lamp lit, and the tally marks
+    g.fillStyle = '#D8503F'; g.beginPath(); g.moveTo(40, 270); g.lineTo(52, 214); g.lineTo(64, 214); g.lineTo(76, 270); g.fill(); g.fillStyle = '#F7F1E6'; g.fillRect(46, 236, 24, 10);
+    g.fillStyle = '#3A2A1E'; g.fillRect(50, 206, 16, 9); g.fillStyle = '#FFC94A'; g.beginPath(); g.arc(58, 206, 7, 0, 7); g.fill(); g.strokeStyle = 'rgba(255,190,60,.8)'; g.lineWidth = 2; for (const a of [-2.6, -1.9, -1.2, -0.5]) { g.beginPath(); g.moveTo(58 + Math.cos(a) * 11, 206 + Math.sin(a) * 11); g.lineTo(58 + Math.cos(a) * 22, 206 + Math.sin(a) * 22); g.stroke(); }
+    g.strokeStyle = '#3A2A1E'; g.lineWidth = 2; for (let i = 0; i < 34; i++) { const x = 96 + i * 7 + Math.floor(i / 5) * 4; if (i % 5 === 4) { g.beginPath(); g.moveTo(x - 30, 250); g.lineTo(x + 2, 236); g.stroke(); } else { g.beginPath(); g.moveTo(x, 232); g.lineTo(x, 254); g.stroke(); } }
+    g.fillStyle = '#3A2A1E'; g.font = 'italic 600 22px Georgia, serif'; g.fillText('still lit.', 284, 276);
+    const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; const w = onWall(215);
+    const p = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 1.28), new THREE.MeshStandardMaterial({ map: t, roughness: 1 })); p.position.set(w.x, 2.3, w.z); p.rotation.y = w.ry; p.rotation.z = 0.03; H.add(p); }
+  // shelves of jars, each with a fallen star in it wrapped in moss (and one empty, lid off)
+  { const w = onWall(180, HR - 0.25), u = new THREE.Group(); u.position.set(w.x, 0, w.z); u.rotation.y = w.ry; H.add(u);
+    const glass = new THREE.MeshStandardMaterial({ color: toLinear('#DDF3FF'), transparent: true, opacity: 0.28, roughness: 0.1, depthWrite: false });
+    const starM = new THREE.MeshStandardMaterial({ color: toLinear('#FFE27A'), emissive: toLinear('#FFC83A'), emissiveIntensity: 1.2, roughness: 0.4, flatShading: true }); hol.starMat = starM;
+    for (let r = 0; r < 2; r++) { u.add(box(2.6, 0.07, 0.42, wood, 0, 1.25 + r * 0.85, 0.05)); for (const s of [-1, 1]) u.add(box(0.06, 0.3, 0.32, dark, s * 1.15, 1.08 + r * 0.85, 0.02));
+      for (let i = 0; i < 5; i++) { const x = -1 + i * 0.5, y = 1.29 + r * 0.85, empty = r === 1 && i === 3;
+        u.add(cyl(0.15, 0.15, 0.36, 12, glass, x, y + 0.18, 0.08), cyl(0.16, 0.16, 0.05, 12, M('#C9A24A', { roughness: 0.4 }), empty ? x + 0.26 : x, empty ? y + 0.025 : y + 0.38, empty ? 0.2 : 0.08));
+        if (!empty) { const st = new THREE.Mesh(new THREE.OctahedronGeometry(0.09, 0), starM); st.position.set(x, y + 0.17, 0.08); u.add(st, ball(0.07, M('#6AAE7E'), x + 0.03, y + 0.07, 0.1, 6)); hol.stars.push(st); } } } }
+  // the round window, with a spyglass tied in it, and the desk underneath with the open book and a candle
+  { const w = onWall(118, HR - 0.03), win = new THREE.Mesh(new THREE.CircleGeometry(0.48, 20), new THREE.MeshBasicMaterial({ color: 0xBFE3FF })); hol.win = win.material;
+    win.position.set(w.x, 2.5, w.z); win.rotation.y = w.ry; H.add(win);
+    const fr = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.09, 6, 24), M('#6E5240')); fr.position.copy(win.position); fr.rotation.y = w.ry; H.add(fr);
+    const spy = cyl(0.05, 0.07, 0.6, 8, M('#C9A24A', { roughness: 0.35 })); spy.position.set(w.x * 0.93, 2.45, w.z * 0.93); spy.rotation.order = 'YXZ'; spy.rotation.y = w.ry; spy.rotation.x = Math.PI / 2; H.add(spy);
+    const { x, z } = CLUES.book, d = new THREE.Group(); d.position.set(x, 0, z); d.rotation.y = Math.atan2(-x, -z); H.add(d);
+    d.add(box(1.5, 0.08, 0.7, wood, 0, 0.92, 0), box(0.08, 0.9, 0.6, dark, -0.65, 0.45, 0), box(0.08, 0.9, 0.6, dark, 0.65, 0.45, 0));
+    for (const s of [-1, 1]) { const pg = box(0.3, 0.025, 0.36, M('#F4EBDD'), s * 0.15, 0.985, 0.05); pg.rotation.z = -s * 0.1; d.add(pg); }
+    d.add(cyl(0.05, 0.05, 0.2, 8, M('#F4EBDD'), 0.5, 1.06, -0.15));
+    const flame = new THREE.Sprite(new THREE.SpriteMaterial({ map: sparkTex, color: 0xFFC463, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); flame.scale.set(0.35, 0.45, 1); flame.position.set(0.5, 1.22, -0.15); d.add(flame); hol.flame = flame;
+    hollowObstacles.push({ x, z, r: 0.8 }); }
+  // the bed: moss, a patched blanket, a leaf pillow
+  { const { x, z } = CLUES.bed, b = new THREE.Group(); b.position.set(x, 0, z); b.rotation.y = 0.35; H.add(b);
+    const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'); const cols = ['#B5524A', '#E9D7B4', '#5B79B8', '#C9973B'];
+    for (let i = 0; i < 16; i++) { g.fillStyle = cols[(i * 7 + (i >> 2)) % 4]; g.fillRect((i % 4) * 16, (i >> 2) * 16, 16, 16); }
+    const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; t.magFilter = THREE.NearestFilter;
+    const moss = box(1.25, 0.45, 2.3, M('#6AAE7E', { flatShading: true }), 0, 0.23, 0); b.add(moss, box(1.3, 0.1, 1.4, new THREE.MeshStandardMaterial({ map: t, roughness: 1 }), 0, 0.5, 0.35));
+    const pil = ball(0.32, M('#E9D7B4'), 0, 0.55, -0.8, 10); pil.scale.set(1.3, 0.45, 0.8); b.add(pil);
+    hollowObstacles.push({ x: x + 0.15, z: z - 0.6, r: 0.85 }, { x: x - 0.25, z: z + 0.5, r: 0.85 }); }
+  // the squirrel's acorn experiment
+  { const { x, z } = CLUES.acorns; for (let i = 0; i < 9; i++) { const a = makeFind(THREE, 'acorn'); a.scale.setScalar(0.45); a.position.set(x + (i % 3) * 0.22 - 0.22 + (i > 5 ? 0.1 : 0), (i > 5 ? 0.12 : 0), z + Math.floor(i / 3) * 0.2 - 0.2); if (i % 2) a.rotation.z = Math.PI; H.add(a); }
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.25), new THREE.MeshStandardMaterial({ map: signTex([['EXPERIMENT', 34], ['do not touch', 26]]), roughness: 0.9 }));
+    sign.position.set(x + 0.15, 0.55, z - 0.45); sign.rotation.y = Math.atan2(-x, -z) + 0.4; H.add(sign, cyl(0.015, 0.015, 0.5, 4, mat('#7A5233'), x + 0.15, 0.25, z - 0.47));
+    hollowObstacles.push({ x, z, r: 0.5 }); }
+  // fallen stars hung from the roof on threads, the ones Wick is keeping an eye on
+  { const sr = seededRng('hollow stars'); for (let i = 0; i < 9; i++) { const a = sr() * 6.28, d = 0.8 + sr() * 2.6, x = Math.sin(a) * d, z = Math.cos(a) * d - 0.6, len = 0.6 + sr() * 1.3;
+    const s = new THREE.Group(); s.add(cyl(0.006, 0.006, len, 3, mat('#F4EBDD'), 0, -len / 2, 0)); const st = new THREE.Mesh(new THREE.OctahedronGeometry(0.12, 0), ftree.starMat); st.position.y = -len - 0.08; s.add(st); s.position.set(x, 4.7, z); H.add(s); hol.stars.push(s); } }
+  // the door mat, and a warm light over everything
+  H.add(box(1.4, 0.04, 0.75, M('#6E8E5C'), HMAT.x, 0.02, HMAT.z + 0.3));
+  const lamp = new THREE.PointLight(0xFFD9A0, 0.55, 14, 2); lamp.position.set(0, 3.8, -0.5); H.add(lamp);
+}
+
+/* Wick: in here he is only a light at the top of the ladder and a voice. Look at three of his things and he comes
+   down as far as the top rung to talk (once; after that you can call up to him). Remembered in this browser. */
+const wick = { seen: new Set(), met: false, y: 9, want: 9, quiet: 0, busy: false, light: null, halo: null, voice: null };
+try { wick.seen = new Set(JSON.parse(localStorage.getItem('bud.wickClues') || '[]')); wick.met = localStorage.getItem('bud.wickMet') === '1'; } catch (e) { /* private mode: start fresh */ }
+function buildWickLight() {
+  const w = new THREE.Group(), core = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), new THREE.MeshBasicMaterial({ color: 0xFFE2A0 }));
+  const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: softTex, color: 0xFFD98A, transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending })); halo.scale.set(1.8, 1.8, 1);
+  const twinkle = new THREE.Sprite(new THREE.SpriteMaterial({ map: sparkTex, color: 0xFFF3C4, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); twinkle.scale.set(0.9, 0.9, 1);
+  w.add(core, halo, twinkle); w.visible = false; scene.add(w); wick.light = w; wick.halo = halo;
+  wick.voice = { root: w, height: 0.05, bubble: null, bubbleUntil: 0, data: { trueName: 'wick' }, wick: true };
+}
+function inspect(k) {
+  const c = CLUES[k]; me.heading = Math.atan2(c.x - me.x, c.z - me.z);
+  openNote(c.title, typeof c.text === 'function' ? c.text() : c.text, c.note || '');
+  if (WICK_CLUES.includes(k) && !wick.seen.has(k)) { wick.seen.add(k); try { localStorage.setItem('bud.wickClues', JSON.stringify([...wick.seen])); } catch (e) { /* fine */ } }
+  if (k === 'acorns') setTimeout(() => { const q = squirrels.find((s) => s.area === 'hollow'); if (q && q.g.visible) S.play('pop', { gain: 0.4, rate: 1.8 }); }, 500);
+}
+function wickScene() {
+  wick.busy = true; mode = 'busy'; walkTo = null; me.vx = me.vz = 0; me.heading = Math.atan2(LADDER.x - me.x, LADDER.z - me.z);
+  const mid = away.letter
+    ? [['w', 'you’re the one who carried my letter home. aren’t you.'], ['me', 'he read it. he called you an old fool.'], ['w', '…that’s the nicest thing he’s ever said about me.']]
+    : away.pages.includes(LETTER)
+      ? [['w', 'you found my letter. it’s for him. will you take it to him? i never could.'], ['me', 'i will. i promise.'], ['w', 'thank you. don’t let him pretend he isn’t glad.']]
+      : [['w', 'you’ve been reading my pages. there’s one more out there. sealed. it’s for him.'], ['me', 'i’ll find it. i’ll take it to him!'], ['w', '…good. he won’t say thank you. he’ll mean it, though.']];
+  const lines = [['me', '…is somebody up there?'], ['down'], ['w', '…oh! hello, down there.'], ['w', 'don’t be scared. it’s only me. well. it’s only wick.'], ['me', 'wick?! gloam’s wick?'],
+    ['w', '“gloam’s wick.” ha. he’d hate that. he’d grumble for a week.'], ...mid, ['me', 'why don’t you just come home?'],
+    ['w', 'there’s a star stuck in the top branches. it’s been crying all week.'], ['w', 'one more star. there’s always one more star.'],
+    ['w', 'tell him the kettle’s on. here, too. he’ll know what that means.'], ['up'], ['me', '…bye, wick.']];
+  let at = 300;
+  for (const [who, text] of lines) {
+    setTimeout(() => { if (who === 'down') { wick.want = 4.1; S.play('chime', { gain: 0.35, rate: 2 }); } else if (who === 'up') wick.want = 9; else { say(who === 'me' ? me : wick.voice, text, who === 'me' ? 2400 : 3400); if (who === 'w') me.look = { x: LADDER.x, z: LADDER.z }; } }, at);
+    at += who === 'down' ? 2000 : who === 'up' ? 1600 : who === 'me' ? 2700 : 3700;
+  }
+  setTimeout(() => {
+    mode = 'play'; wick.busy = false; wick.met = true; me.look = null; try { localStorage.setItem('bud.wickMet', '1'); } catch (e) { /* fine */ }
+    toast('Wick talked to you from the top of the ladder. You only ever saw his light.', 5200);
+  }, at + 400);
+}
+function callWick() {
+  me.heading = Math.atan2(LADDER.x - me.x, LADDER.z - me.z); say(me, pick(['wick? you up there?', 'hellooo?', 'wick!']), 1600);
+  setTimeout(() => { wick.want = 4.3; }, 900);
+  setTimeout(() => say(wick.voice, pick(['still here. one more star.', 'is the lamp lit tonight? …good.', 'mind the jars. one of them wiggles.', 'help yourself to the kettle. not the G mug.', 'the squirrels? they were here first. i only rent.', away.letter ? 'did he say anything else? …no, don’t tell me.' : 'did you find the sealed one yet?']), 3400), 2000);
+  setTimeout(() => { wick.want = 9; }, 6000);
+}
+function hollowTick(dt) {
+  wick.y += (wick.want - wick.y) * Math.min(1, dt * 1.5);
+  const L = wick.light; L.visible = area === 'hollow' && wick.y < 8.7;
+  L.position.set(LADDER.x + Math.sin(T * 1.3) * 0.08, HOL_Y + wick.y + Math.sin(T * 2.1) * 0.06, LADDER.z - 0.3); wick.halo.material.rotation = T * 0.5;
+  if (area !== 'hollow') return;
+  const f = 1.3 + Math.sin(T * 9) * 0.2 + Math.sin(T * 23) * 0.12; hol.fire.emissiveIntensity = f; hol.light.intensity = 0.55 + f * 0.3;
+  hol.flame.scale.set(0.3 + Math.sin(T * 13) * 0.03, 0.42 + Math.sin(T * 17) * 0.04, 1); hol.steam.position.y = 1.25 + (T * 0.3 % 0.3); hol.steam.material.opacity = 0.35 * (1 - (T * 0.3 % 0.3) / 0.3);
+  hol.starMat.emissiveIntensity = 1.1 + Math.sin(T * 2.3) * 0.3; hol.glow.material.opacity = Math.min(1, 0.4 + 0.1 * Math.sin(T * 1.1) + (9 - wick.y) * 0.06);
+  for (const s of hol.stars) if (s.isGroup) s.rotation.z = Math.sin(T * 0.8 + s.position.x) * 0.05;
+  // the story starts once you've looked at enough of Wick's things (and put the card down)
+  if (!wick.met && !wick.busy && wick.seen.size >= 3 && mode === 'play' && $('pageCard').hidden) { wick.quiet += dt; if (wick.quiet > 1.3) wickScene(); } else wick.quiet = 0;
+}
+let beenHollow = false;
+function goInTree() {
+  S.play('click', { gain: 0.7 });
+  fadeThen(() => { setArea('hollow'); me.x = HMAT.x; me.z = HMAT.z - 0.3; me.heading = Math.PI; if (!beenHollow) { beenHollow = true; setTimeout(() => say(me, wick.met ? 'wick? …are you home?' : 'whoa… somebody LIVES in here!', 2400), 700); } }, true);
+}
+function goOutTree() { S.play('click', { gain: 0.7 }); fadeThen(() => { setArea('tree'); me.x = TDOOR.x; me.z = TDOOR.z + 0.3; me.heading = 0; }, true); }
+
+/* ---------------- the swing ----------------
+   Hop on and your bud sits on the seat and swings by itself; hold forward (or push the stick up) to pump higher.
+   Jump off and you fly as far as the swing was going. */
+const ride = { on: false, amp: 0, ph: 0, y: 0, side: 1, said: 0 };
+const v3b = new THREE.Vector3();
+function hopOnSwing() {
+  Object.assign(ride, { on: true, amp: Math.max(ride.amp, 0.22) }); walkTo = null; me.vx = me.vz = 0; me.y = 0; me.vy = 0; me.fly = null;
+  me.root.rotation.order = 'YXZ'; me.shadow.visible = false; S.play('boing', { gain: 0.5 });
+  say(me, pick(['ooh, a swing!', 'hold on tight…', 'here i go!']), 1600);
+  toast(TOUCH ? 'Push the stick up to swing higher.' : 'Hold ↑ or W to swing higher.', 3800);
+}
+function rideSwing(dt) {
+  const inp = inputVec(), pump = mode === 'play' ? Math.max(0, -inp.y) : 0;
+  ride.amp = clamp(ride.amp + (pump > 0.2 ? dt * 0.3 * pump : -dt * 0.05), 0.22, 0.85);
+  swingTo(dt);
+  ftree.swing.updateMatrixWorld(true); ftree.swingSeat.getWorldPosition(v3b);
+  me.x = v3b.x; me.z = v3b.z; ride.y = v3b.y + 0.045; me.heading = ftree.swingAt.yaw; me.moving = 0; me.vx = me.vz = 0; me.root.rotation.x = ftree.swing.rotation.x;
+  if (pump > 0.2 && !moved) firstMove();
+}
+// moves the swing one step, ridden or not (left alone, it slows down and goes back to swaying in the wind)
+function swingTo(dt) {
+  ride.ph += dt * 1.75; if (!ride.on) ride.amp *= Math.exp(-dt * 0.35);
+  const idle = 1 - clamp(ride.amp * 4, 0, 1);
+  ftree.swing.rotation.x = ride.amp * Math.sin(ride.ph) + idle * Math.sin(T * 0.8) * (0.08 + WX.wind * 0.2);
+  const side = Math.sign(Math.sin(ride.ph));
+  if (side !== ride.side) {
+    ride.side = side;
+    if (ride.on && ride.amp > 0.4) S.play('whoosh', { gain: 0.1 + ride.amp * 0.25, rate: 1.6 });
+    if (ride.on && ride.amp > 0.8 && T > ride.said) { ride.said = T + 7; say(me, pick(['wheee!', 'higher!', 'i can see the lighthouse!', 'whoaaa!']), 1400); me.happyUntil = T + 1.5; }
+  }
+}
+function hopOffSwing() {
+  const w = ride.amp * Math.cos(ride.ph) * 1.75, th = ftree.swing.rotation.x, yaw = ftree.swingAt.yaw, v = clamp(-ftree.swingAt.L * Math.cos(th) * w, -7, 7);
+  ride.on = false; me.root.rotation.x = 0; me.shadow.visible = true;
+  me.y = Math.max(0.01, ride.y - tHeight(me.x, me.z)); me.vy = 5.5; me.fly = { vx: Math.sin(yaw) * v * 0.85, vz: Math.cos(yaw) * v * 0.85 };
+  S.play('boing', { gain: 0.6 }); if (Math.abs(v) > 3) { say(me, pick(['wheeeee!', 'i’m flying!', 'ta-da!']), 1400); me.happyUntil = T + 2; }
+}
+
+/* ---------------- the telescope ----------------
+   Look through it and the view zooms all the way across to the lighthouse: the lamp, and Gloam, if it's out. */
+let peek = false, peekFog = null;
+function startPeek() {
+  peek = true; walkTo = null; me.vx = me.vz = 0; me.heading = ftree.tele.yaw; $('scope').hidden = false; S.play('tick', { rate: 0.8 });
+  camera.fov = 12; camera.updateProjectionMatrix(); snapCam = true;
+  if (scene.fog) { peekFog = [scene.fog.near, scene.fog.far]; scene.fog.near = 260; scene.fog.far = 700; }
+  const showGloam = gloam && gloamAt.area === 'out'; if (gloam) gloam.root.visible = showGloam;
+  setTimeout(() => { if (peek) toast(showGloam ? pick(['…is that gloam?! hi gloam!', 'i can see gloam!']) : NIGHT > 0.5 ? 'i can see the lamp from here…' : 'it’s pointed right at the lighthouse!', 3000); }, 700);
+}
+function endPeek() {
+  peek = false; $('scope').hidden = true; camera.fov = 38; camera.updateProjectionMatrix(); snapCam = true;
+  if (scene.fog && peekFog) { [scene.fog.near, scene.fog.far] = peekFog; peekFog = null; }
+  if (gloam) gloam.root.visible = gloamAt.area === area;
 }
 
 /* travelling through the stones: they light one after another, your bud hops, and with a flash you're at the other ring */
@@ -1127,7 +1489,7 @@ function buildAtmosphere() {
 
 /* ---------------- steering ---------------- */
 let me = null, away = null, T = 0, last = 0;
-let area = 'out';        // 'out' on the island, 'in' inside the lighthouse, 'top' up by the lamp
+let area = 'out';        // 'out' on the island, 'in' inside the lighthouse, 'top' up by the lamp, 'tree' at the Far Tree, 'hollow' inside it
 let mode = 'load';       // 'load', 'arrive', 'play', 'busy' (mid-animation), 'leave'
 let topAngle = 0;        // where you are round the lamp gallery (0 = looking south, toward home)
 const keys = new Set(), stick = { on: false, id: null, x0: 0, y0: 0, x: 0, y: 0, moved: false };
@@ -1188,7 +1550,7 @@ canvas.addEventListener('pointermove', (e) => {
   $('stick').firstElementChild.style.transform = `translate(${stick.x * 30}px, ${stick.y * 30}px)`;
 });
 function turnView(dYaw, dTilt) {
-  if (area === 'top') return;   // up at the lamp the view already turns as you walk round
+  if (area === 'top' || peek) return;   // up at the lamp the view already turns as you walk round (and a telescope stays where it's tied)
   camYaw += dYaw; camTilt = clamp(camTilt + dTilt, -0.55, 0.6);
   if (!moved) firstMove();
 }
@@ -1206,9 +1568,10 @@ canvas.addEventListener('pointerup', endStick); canvas.addEventListener('pointer
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), floorPlane = new THREE.Plane(up, -ROOM_Y);
 // tap a spot and your bud walks there
 function tapAt(px, py) {
-  if (mode !== 'play' || area === 'top') return;
+  if (mode !== 'play' || area === 'top' || peek || ride.on) return;
   ndc.set(px / innerWidth * 2 - 1, -(py / innerHeight) * 2 + 1); ray.setFromCamera(ndc, camera);
   if (area === 'in') { if (ray.ray.intersectPlane(floorPlane, v3) && Math.hypot(v3.x, v3.z) < RR + 1.5) walkTo = { x: v3.x, z: v3.z, t: T + 6 }; return; }
+  if (area === 'hollow') { if (ray.ray.intersectPlane(hollowPlane, v3) && Math.hypot(v3.x, v3.z) < HR + 1.5) walkTo = { x: v3.x, z: v3.z, t: T + 6 }; return; }
   const hit = ray.intersectObject(area === 'tree' ? ftree.terrain : terrain)[0];
   if (hit) { walkTo = { x: hit.point.x, z: hit.point.z, t: T + 14 }; S.play('tick', { gain: 0.3 }); }
 }
@@ -1219,14 +1582,20 @@ function inputVec() {
   return { x, y, d: Math.min(1, d) };
 }
 const SPEED = 5.4;
-const walkable = (x, z) => (area === 'in' ? Math.hypot(x, z) < RR - 0.95 : area === 'tree' ? tRel(x, z) <= 0.93 : relAt(x, z) <= 0.962 || onPier(x, z));
+const walkable = (x, z) => (area === 'in' ? Math.hypot(x, z) < RR - 0.95 : area === 'hollow' ? Math.hypot(x, z) < HR - 0.95 : area === 'tree' ? tRel(x, z) <= 0.93 : relAt(x, z) <= 0.962 || onPier(x, z));
 // the ground under your bud, wherever it is
-const floorY = (x, z) => (area === 'in' ? ROOM_Y : area === 'top' ? GAL_Y : area === 'tree' ? tHeight(x, z) : groundY(x, z));
+const floorY = (x, z) => (area === 'in' ? ROOM_Y : area === 'hollow' ? HOL_Y : area === 'top' ? GAL_Y : area === 'tree' ? tHeight(x, z) : groundY(x, z));
 function pushOut(list, p, rad) {
   for (const o of list) { const dx = p.x - o.x, dz = p.z - o.z, d = Math.hypot(dx, dz), min = o.r + rad; if (d < min && d > 1e-4) { p.x = o.x + dx / d * min; p.z = o.z + dz / d * min; } }
 }
 function steer(dt) {
   if (lookStick.on && !lookStick.mouse && Math.hypot(lookStick.x, lookStick.y) > 0.08) turnView(-lookStick.x * Math.abs(lookStick.x) * dt * 3, lookStick.y * Math.abs(lookStick.y) * dt * 1.4);
+  if (ride.on) { rideSwing(dt); return; }
+  if (peek) { me.vx = me.vz = 0; me.moving = 0; return; }
+  if (me.fly) {   // flying off the swing: keep going until you land
+    if (me.y <= 0 && me.vy === 0) me.fly = null;
+    else { const p = { x: me.x + me.fly.vx * dt, z: me.z + me.fly.vz * dt }; pushOut(treeObstacles, p, 0.62); if (walkable(p.x, p.z)) { me.x = p.x; me.z = p.z; } else me.fly = null; me.moving = 0; return; }
+  }
   const inp = inputVec();
   let vx = 0, vz = 0;
   if (mode === 'play' && area !== 'top') {
@@ -1253,7 +1622,7 @@ function steer(dt) {
   me.moving = lerp(me.moving, clamp(sp / SPEED, 0, 1), Math.min(1, dt * 10));
   if (sp > 0.05) {
     const p = { x: me.x + me.vx * dt, z: me.z + me.vz * dt };
-    pushOut(area === 'in' ? roomObstacles : area === 'tree' ? treeObstacles : obstacles, p, 0.62);
+    pushOut(area === 'in' ? roomObstacles : area === 'hollow' ? hollowObstacles : area === 'tree' ? treeObstacles : obstacles, p, 0.62);
     if (gloam && gloamAt.area === area) pushOut([{ x: gloam.x, z: gloam.z, r: 0.95 }], p, 0.62);
     if (walkable(p.x, p.z)) { me.x = p.x; me.z = p.z; }
     else if (walkable(p.x, me.z)) me.x = p.x;
@@ -1434,14 +1803,15 @@ function fadeThen(fn, dark = false) {
   setTimeout(() => { fn(); snapCam = true; setTimeout(() => { f.classList.add('clear'); mode = 'play'; }, 120); }, 380);
 }
 function setArea(a) {
-  area = a; out.visible = a !== 'in'; room.visible = a === 'in'; boat.g.visible = a !== 'in'; ftree.g.visible = a !== 'in';
-  for (const c of clouds) c.g.visible = a !== 'in';
-  scene.background = a === 'in' ? new THREE.Color(0x15121C) : skyTex;
-  hemi.intensity = a === 'in' ? 0.34 : light.hemi; sun.intensity = a === 'in' ? 0.3 : light.sun; fill.intensity = a === 'in' ? 0.08 : 0.2;
-  document.body.classList.toggle('inside', a === 'in');
+  const inside = a === 'in' || a === 'hollow';
+  area = a; out.visible = !inside; room.visible = a === 'in'; hollow.visible = a === 'hollow'; boat.g.visible = !inside; ftree.g.visible = !inside;
+  for (const c of clouds) c.g.visible = !inside;
+  scene.background = inside ? new THREE.Color(a === 'hollow' ? 0x1C1410 : 0x15121C) : skyTex;
+  hemi.intensity = inside ? 0.34 : light.hemi; sun.intensity = inside ? 0.3 : light.sun; fill.intensity = inside ? 0.08 : 0.2;
+  document.body.classList.toggle('inside', inside);
   const fov = a === 'top' ? 56 : 38; if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
   if (gloam) gloam.root.visible = gloamAt.area === (a === 'top' ? 'out' : a);
-  $('place').textContent = a === 'in' ? 'In the lighthouse' : a === 'top' ? 'Up by the lamp' : a === 'tree' ? FAR_TREE : 'Lighthouse Rock';
+  $('place').textContent = a === 'in' ? 'In the lighthouse' : a === 'top' ? 'Up by the lamp' : a === 'tree' ? FAR_TREE : a === 'hollow' ? 'Inside the Far Tree' : 'Lighthouse Rock';
 }
 let beenIn = false, beenUp = false;
 function goIn() {
@@ -1466,12 +1836,25 @@ function findAction() {
     if (away.pages.includes(LETTER) && !away.letter) return { label: 'Give Gloam the letter', run: giveLetter };
     return { label: `Talk to ${away.met ? KEEPER : 'the keeper'}`, run: talk };
   }
+  // where several things are in reach, the nearest one (for its size) wins
+  let near1 = null, nd = 1;
+  const offer = (x, z, reach, act) => { const d = Math.hypot(me.x - x, me.z - z) / reach; if (d < nd) { nd = d; near1 = act; } };
   if (area === 'tree') {
-    let best = null, bd = 1.6;
-    for (const p of ftree.pages) if (p) { const d = Math.hypot(me.x - p.g.position.x, me.z - p.g.position.z); if (d < bd) { bd = d; best = p; } }
-    if (best) return { label: best.n === LETTER ? (away.pages.includes(LETTER) ? 'Look at the letter' : 'Pick up the letter') : away.pages.includes(best.n) ? 'Read the page again' : 'Read the page', run: () => takePage(best) };
-    if (near(TRING.x, TRING.z, 1.5)) return { label: 'Step back through the stones', run: () => travel('out') };
-    return null;
+    if (ride.on) return { label: 'Jump off', run: hopOffSwing };
+    if (peek) return { label: 'Stop looking', run: endPeek };
+    for (const p of ftree.pages) if (p) offer(p.g.position.x, p.g.position.z, 1.6, { label: p.n === LETTER ? (away.pages.includes(LETTER) ? 'Look at the letter' : 'Pick up the letter') : away.pages.includes(p.n) ? 'Read the page again' : 'Read the page', run: () => takePage(p) });
+    offer(TRING.x, TRING.z, 1.5, { label: 'Step back through the stones', run: () => travel('out') });
+    offer(TDOOR.x, TDOOR.z, 1.3, { label: 'Go inside the tree', run: goInTree });
+    offer(ftree.swingAt.x, ftree.swingAt.z, 1.55, { label: 'Hop on the swing', run: hopOnSwing });
+    offer(ftree.tele.stand.x, ftree.tele.stand.z, 1.2, { label: 'Look through the telescope', run: startPeek });
+    return near1;
+  }
+  if (area === 'hollow') {
+    if (wick.busy) return null;
+    offer(HMAT.x, HMAT.z + 0.3, 1.3, { label: 'Go back outside', run: goOutTree });
+    for (const [k, c] of Object.entries(CLUES)) offer(c.x, c.z, c.reach || 1.9, { label: c.label, run: () => inspect(k) });
+    offer(LADDER.x, LADDER.z, 1.6, wick.met ? { label: 'Call up the ladder', run: callWick } : { label: 'Look up the ladder', run: () => { me.heading = Math.atan2(LADDER.x - me.x, LADDER.z - me.z); say(me, pick(['it goes all the way up into the branches…', 'there’s a light up there…']), 2200); } });
+    return near1;
   }
   if (area === 'in') {
     if (near(STAIR.x, STAIR.z, 1.45)) return { label: 'Climb the stairs', run: goUp };
@@ -1570,21 +1953,27 @@ const camPos = new THREE.Vector3(), camLook = new THREE.Vector3(), wantPos = new
 let snapCam = true;
 function aimCamera(dt) {
   const portrait = camera.aspect < 0.8;
-  if (area === 'in') {
-    const d = Math.max(16.5, (RR + 1.1) / (Math.tan(camera.fov * Math.PI / 360) * camera.aspect));
+  if (peek) {
+    // through the telescope: from its front lens, all the way across to the lighthouse
+    wantPos.copy(ftree.tele.front); wantLook.set(LH.x, HILL + 5.5, LH.z + 2);
+  } else if (area === 'in' || area === 'hollow') {
+    const R = area === 'in' ? RR : HR, Y = (area === 'in' ? ROOM_Y : HOL_Y) + (area === 'in' ? 0.9 : 1.3);
+    const d = Math.max(16.5, (R + 1.1) / (Math.tan(camera.fov * Math.PI / 360) * camera.aspect));
     // (turned round the middle of the room as far as you've turned the view)
     const p = clamp(0.67 + camTilt, 0.3, 1.25), h = Math.hypot(0.62, 0.78) * d;
-    wantLook.set(0, ROOM_Y + 0.9, 0.5); wantPos.set(Math.sin(camYaw) * Math.cos(p) * h, ROOM_Y + 0.9 + Math.sin(p) * h, 0.5 + Math.cos(camYaw) * Math.cos(p) * h);
+    wantLook.set(0, Y, 0.5); wantPos.set(Math.sin(camYaw) * Math.cos(p) * h, Y + Math.sin(p) * h, 0.5 + Math.cos(camYaw) * Math.cos(p) * h);
   } else if (area === 'top') {
     const sx = Math.sin(topAngle), sz = Math.cos(topAngle);
     // from high behind the lamp, over its roof: your bud at the rail and the whole view beyond
     wantPos.set(LH.x - sx * 5, GAL_Y + 11, LH.z - sz * 5);
     wantLook.set(LH.x + sx * 20, GAL_Y - 6, LH.z + sz * 20);
   } else {
-    const onTree = area === 'tree', D = onTree ? (portrait ? 30 : 23) : portrait ? 23 : 17.5, gy = floorY(me.x, me.z), lead = mode === 'arrive' || mode === 'leave' ? 0 : 1.4;
+    // (on the swing the view stays on the swing, not on your bud, or the whole world would swing too)
+    const ax = ride.on ? ftree.swingAt.x : me.x, az = ride.on ? ftree.swingAt.z : me.z;
+    const onTree = area === 'tree', D = onTree ? (portrait ? 30 : 23) : portrait ? 23 : 17.5, gy = floorY(ax, az), lead = mode === 'arrive' || mode === 'leave' ? 0 : 1.4;
     // the view sits behind your bud, turned and tipped as far as you've dragged it (straight on during the ferry)
     const yaw = cut ? 0 : camYaw, pitch = clamp((onTree ? 0.42 : 0.74) + (cut ? 0 : camTilt), 0.12, 1.3), sy = Math.sin(yaw), cy = Math.cos(yaw);
-    wantLook.set(me.x - sy * lead, (cut ? cut.gy : gy) + (onTree ? 4.2 : 1), me.z - cy * lead);
+    wantLook.set(ax - sy * lead, (cut ? cut.gy : gy) + (onTree ? 4.2 : 1), az - cy * lead);
     wantPos.set(wantLook.x + sy * Math.cos(pitch) * D, wantLook.y + Math.sin(pitch) * D, wantLook.z + cy * Math.cos(pitch) * D);
   }
   const k = snapCam ? 1 : 1 - Math.exp(-dt * (area === 'top' ? 7 : 5)); snapCam = false;
@@ -1609,7 +1998,7 @@ function frame(ms) {
   const t = ms / 1000, dt = Math.min(0.05, t - last || 0.016); last = t; T += dt;
   if (!me) { renderer.render(scene, camera); return; }
   if (cut) runCut(dt); else steer(dt);
-  const gy = cut ? cut.gy : floorY(me.x, me.z);
+  const gy = cut ? cut.gy : ride.on ? ride.y : floorY(me.x, me.z);
   placeBud(me, dt, gy);
 
   // the ferry bobs at its mooring
@@ -1630,7 +2019,8 @@ function frame(ms) {
     if (sameArea && d < 9 && !gloam.noticed && mode === 'play') { gloam.noticed = true; if (!away.saidHi) setTimeout(() => { if (!away.saidHi && T > gloam.bubbleUntil) say(gloam, lvl >= 2 ? '…oh. hm.' : '…', 1800); }, 300); }
   }
 
-  if (area !== 'in') {
+  squirrelTick(dt); hollowTick(dt);
+  if (area !== 'in' && area !== 'hollow') {
     farTreeTick(dt);
     // finds glint; one you've picked up flies to your bud
     for (const f of finds) {
@@ -1673,12 +2063,12 @@ function frame(ms) {
       }
       p.needsUpdate = true; fall.position.set(camLook.x, floorY(me.x, me.z) - 2, camLook.z);
     }
-  } else if (stove.fire) { const f = 1.3 + Math.sin(T * 9) * 0.2 + Math.sin(T * 23) * 0.12; stove.fire.emissiveIntensity = f; stoveLight.intensity = 0.55 + f * 0.3; }
+  } else if (area === 'in' && stove.fire) { const f = 1.3 + Math.sin(T * 9) * 0.2 + Math.sin(T * 23) * 0.12; stove.fire.emissiveIntensity = f; stoveLight.intensity = 0.55 + f * 0.3; }
 
   for (const f of shelfG.children) if (f.userData.pop > 0) { f.userData.pop = Math.max(0, f.userData.pop - dt * 1.6); f.position.y = f.userData.y0 + Math.sin(f.userData.pop * Math.PI) * 0.3; f.rotation.y += dt * 6 * f.userData.pop; }
   aimCamera(dt); fadeBlockers(dt);
   showAction();
-  placeBubble(me); if (gloam) placeBubble(gloam);
+  placeBubble(me); if (gloam) placeBubble(gloam); placeBubble(wick.voice);
   dinnerTick(dt);
   renderer.render(scene, camera);
 }
@@ -1704,7 +2094,7 @@ S.onChange(() => S.ambient(!S.muted)); S.ambient(true);
   if (!world.bud) { showCenter('You’ll need a bud for this trip', 'Make your bud first, then catch the ferry from the dock.', 'Make my bud', '/'); return; }
   away = world.away; shelf = world.shelf || []; myId = world.me && world.me.id; drawShelf();
   const fond = params.get('fond'); if (fond != null && /^\d+$/.test(fond)) { away.fond = Number(fond); away.level = fondLevel(away.fond); away.met = away.met || away.fond > 0; }   // preview only: nothing is saved
-  buildTerrain(); buildDecor(); buildSky(); buildDock(); buildLighthouse(away.level); buildRoom(); buildFarTree();
+  buildTerrain(); buildDecor(); buildSky(); buildDock(); buildLighthouse(away.level); buildRoom(); buildFarTree(); buildHollow(); buildSquirrels(); buildWickLight();
   buildFinds(away.taken); buildBirds();
   me = await makeBud(world.bud);
   await makeGloam();
