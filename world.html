@@ -1294,7 +1294,13 @@ function boardFerry() {
   if (!mine || ferry.stage || game || photo || composing) return;
   sailBtn.hidden = true; clearTimeout(ferry.hide); closeCard();
   if (mine.state === 'act') endActivity(mine);
-  ferry.bud = mine; ferry.stage = 'walk'; ferry.t = 0;
+  // where the run to the dock ends. A bud wandering on its own goes to the head of the dock as always; the bud
+  // you're walking starts from wherever you brought it: already on the pier, it heads straight for the boat, and
+  // nearer the shore than the head of the dock, it steps across to the pier from there (not back inland first)
+  const bt = town.boat, head = WALK_R - 0.3;
+  const onPier = !!(mine.driven && bt && Math.abs(mine.x - 0.2) < 1 && mine.z > Math.min(head, bt.shoreZ - 1.6));
+  ferry.hz = mine.driven && bt ? clamp(mine.z, head, Math.max(head, bt.shoreZ - 1.4)) : head;
+  ferry.bud = mine; ferry.stage = onPier ? 'pier' : 'walk'; ferry.t = 0;
   focusOn(mine, Infinity, distFor(9));
   say(mine, pick(['all aboard!', 'to the ferry!', 'let’s go!!']), 1500); S.play('chime', { gain: 0.6 });
 }
@@ -1311,14 +1317,14 @@ function ferryTick(dt) {
     Object.assign(bud, { state: 'board', target: null, onArrive: null, greetOnArrive: null, partner: null, held: false, rush: false, lookCameraUntil: 0, look: null, greetCooldown: 9 });
     if (cardBud === bud && !card.hidden) closeCard();
     if (ferry.stage === 'walk') {                   // a run to the head of the dock
-      const dx = 0.2 - bud.x, dz = WALK_R - 0.3 - bud.z, d = Math.hypot(dx, dz);
-      if (d < 0.5 || ferry.t > 9) { if (d >= 0.5) { bud.x = 0.2; bud.z = WALK_R - 0.3; } ferry.stage = 'pier'; ferry.t = 0; }
+      const hz = ferry.hz != null ? ferry.hz : WALK_R - 0.3, dx = 0.2 - bud.x, dz = hz - bud.z, d = Math.hypot(dx, dz);
+      if (d < 0.5 || ferry.t > 9) { if (d >= 0.5) { bud.x = 0.2; bud.z = hz; } ferry.stage = 'pier'; ferry.t = 0; }
       else { const [mx, mz] = steerAround(bud, dx / d, dz / d), m = Math.hypot(mx, mz) || 1, sp = Math.max(3.6, bud.speed * 3); moveSmoothly(bud, mx / m * sp, mz / m * sp, dt); bud.hopPhase += dt * 10; }
     } else if (ferry.stage === 'pier') {            // down the pier
       const dz = b.z - bud.z;
-      bud.x += (0.2 - bud.x) * Math.min(1, dt * 4); bud.z += Math.min(dz, 4.4 * dt);
-      bud.y = bud.z > b.shoreZ - 1.3 ? 0.12 : 0; bud.heading += angleTo(bud.heading, 0) * Math.min(1, dt * 8); bud.hopPhase += dt * 9;
-      if (dz < 0.05) { ferry.stage = 'hop'; ferry.t = 0; ferry.x0 = bud.x; S.play('boing', { gain: 0.8 }); }
+      bud.x += (0.2 - bud.x) * Math.min(1, dt * 4); bud.z += clamp(dz, -4.4 * dt, 4.4 * dt);   // (back a step if you'd walked past the boat)
+      bud.y = bud.z > b.shoreZ - 1.3 ? 0.12 : 0; bud.heading += angleTo(bud.heading, dz < -0.05 ? Math.PI : 0) * Math.min(1, dt * 8); bud.hopPhase += dt * 9;
+      if (Math.abs(dz) < 0.05) { ferry.stage = 'hop'; ferry.t = 0; ferry.x0 = bud.x; S.play('boing', { gain: 0.8 }); }
     } else if (ferry.stage === 'hop') {             // and a hop into the boat
       const v = Math.min(1, ferry.t / 0.5);
       bud.x = mix(ferry.x0, b.x, v); bud.y = mix(0.12, b.y + 0.1, v) + Math.sin(v * Math.PI) * 1.0; bud.heading = mix(Math.PI / 2, 0, v);

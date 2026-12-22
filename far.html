@@ -1152,12 +1152,15 @@ function buildSquirrels() {
   const perch = [onBark(0, 5.4, { hide: 7 }), onBark(0.3, 6.1), onBark(0.55, 6.5), onBranch(0.38, { wait: 4 }), onBranch(0.75, { wait: 5 }), onBranch(0.38), onBark(0.55, 6.5), onBark(0.3, 6.1)];
   const H = (x, z, o = {}) => ({ p: V(x, HOL_Y, z), ...o });
   const inside = [H(3.0, 0.55, { wait: 7 }), H(2.0, 1.6), H(0.6, 2.6, { wait: 1.2 }), H(-0.9, 1.9, { wait: 0.8 }), H(1.4, 0.4)];
-  for (const [route, i, area, start] of [[loop, 0, 'tree', 0], [loop, 0, 'tree', 1], [perch, 0, 'tree', 0], [inside, 0, 'hollow', 0]]) {
+  for (const [route, i, area, start] of [[loop, 0, 'tree', 0], [loop, 0, 'tree', 0], [perch, 0, 'tree', 0], [inside, 0, 'hollow', 0]]) {
     const q = { ...squirrelMesh(), route, i: start, u: 0, wait: 1 + Math.random() * 2, hidden: !!route[start].hide, area, ph: Math.random() * 6 };
     q.g.position.copy(route[start].p); scene.add(q.g); squirrels.push(q);
   }
-  squirrels[1].wait = squirrels[0].wait + 0.9;   // the second one is always chasing the first
+  // the second one is always chasing the first: out of the same door a moment later, and never closer than a
+  // squirrel's length or two behind (see squirrelTick), so the two don't end up running inside each other
+  squirrels[1].wait = squirrels[0].wait + 1.6; squirrels[1].chase = squirrels[0];
 }
+const CHASE_GAP = 1.3;
 // the top of whichever root is under (x, z), if any: squirrels scamper over the roots, not through them
 function overRoots(x, z) {
   let y = -Infinity;
@@ -1174,6 +1177,8 @@ function squirrelTick(dt) {
     const n = q.route.length, a = q.route[q.i], b = q.route[(q.i + 1) % n];
     q.tail.rotation.y = Math.sin(T * (q.wait > 0 ? 3 : 14) + q.ph) * (q.wait > 0 ? 0.2 : 0.35);
     if (q.wait > 0) { q.wait -= dt; q.g.visible = !q.hidden; q.head.rotation.x = Math.max(0, Math.sin(T * 9 + q.ph)) * 0.25; continue; }
+    // the chaser holds back while it's right on the other one's tail (it's stopped, or hiding in the door or the knothole)
+    if (q.chase && q.g.position.distanceTo(q.chase.g.position) < CHASE_GAP) { q.head.rotation.x = Math.max(0, Math.sin(T * 9 + q.ph)) * 0.25; continue; }
     q.g.visible = true; q.head.rotation.x = 0;
     const len = a.p.distanceTo(b.p) || 0.01, climb = a.up && b.up;
     q.u += dt * (climb ? 2.4 : 3.6) / len;
